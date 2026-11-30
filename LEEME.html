@@ -56,8 +56,8 @@
   <ol>
     <li>Entra a <b>supabase.com</b>, crea una cuenta gratuita con tu correo y presiona <b>New project</b>. Nombre: <code>saes</code>. Elige una contraseña de base de datos (guárdala tú) y la región más cercana (São Paulo).</li>
     <li>Cuando el proyecto esté listo, abre <b>SQL Editor</b> → <b>New query</b>. Abre el archivo <code>supabase/esquema.sql</code> con el Bloc de notas, copia todo, pégalo y presiona <b>Run</b>. Debe decir “Success”.</li>
-    <li>Abre <b>Authentication</b> → <b>Sign In / Providers</b> → <b>Email</b> y <b>desactiva “Confirm email”</b>. Guarda. (Los usuarios del sistema no usan correos reales.)</li>
-    <li>Abre <b>Authentication</b> → <b>Users</b> → <b>Add user</b> → <b>Create new user</b>. Correo: <code>admin@saes.local</code>, una contraseña de al menos 6 caracteres, y marca <b>Auto Confirm User</b>.</li>
+    <li>Abre <b>Authentication</b> → <b>Sign In / Providers</b> → <b>Email</b> y <b>desactiva “Confirm email”</b>. Guarda. <b>Hazlo antes de crear cualquier usuario</b>: si queda activado, Supabase intenta enviar correos de confirmación y aparece el error “email rate limit exceeded”. (Los usuarios del sistema no usan correos reales.)</li>
+    <li>Abre <b>Authentication</b> → <b>Users</b> → <b>Add user</b> → <b>Create new user</b>. Correo: <code>admin@sistemasaes.com</code>, una contraseña de al menos 6 caracteres, y marca <b>Auto Confirm User</b>.</li>
     <li>Vuelve a <b>SQL Editor</b> y ejecuta esta línea para convertirlo en administrador:<br>
       <code>update public.perfiles set rol = 'administrador', activo = true, nombre = 'Administrador' where usuario = 'admin';</code></li>
     <li>Abre <b>Project Settings</b> → <b>API</b> (o <b>Data API / API Keys</b>). Copia el <b>Project URL</b> y la clave <b>anon public</b>.</li>
@@ -66,7 +66,7 @@
     <li>En <b>Usuarios</b> crea a los supervisores y operadores. Cada uno ingresa con su usuario corto (por ejemplo <code>jperez</code>) y la contraseña que le asignes; después la puede cambiar en <b>Mi cuenta</b>.</li>
   </ol>
   <p class="ok">Seguridad: aunque alguien tenga la clave pública, no puede ver ni cambiar nada sin un usuario activo. Las cuentas nuevas nacen desactivadas y solo el administrador las activa. Las reglas de estados y la auditoría las aplica la base de datos, no el navegador.</p>
-  <p>Si Supabase rechaza el correo <code>@saes.local</code>, cambia <code>DOMINIO_CORREO</code> en <code>js/config.js</code> por otro dominio (por ejemplo el de la empresa) y crea el administrador con ese dominio.</p>
+  <p>El sistema arma el correo de cada usuario con el dominio de <code>DOMINIO_CORREO</code> en <code>js/config.js</code> (por defecto <code>sistemasaes.com</code>), por ejemplo <code>jperez@sistemasaes.com</code>. No se envía ningún correo. Si cambias ese dominio, crea el administrador con el mismo dominio.</p>
 </section>
 
 <section>

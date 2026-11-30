@@ -301,6 +301,22 @@
   });
   window.addEventListener('beforeunload', (e) => { if (S.hayCambios) { e.preventDefault(); e.returnValue = ''; } });
 
+  // ---------------- Cierre de sesión por inactividad ----------------
+  // Tras INACTIVIDAD_MIN minutos sin usar el sistema (30 por defecto) se cierra la sesión.
+  // El arqueo en curso conserva su copia en el equipo.
+  const MIN_INACTIVO = Number((window.SAES_CONFIG || {}).INACTIVIDAD_MIN) || 30;
+  let ultimaActividad = Date.now();
+  ['click', 'keydown', 'mousemove', 'touchstart', 'scroll', 'input'].forEach((ev) => window.addEventListener(ev, () => { ultimaActividad = Date.now(); }, { passive: true, capture: true }));
+  setInterval(async () => {
+    if (!yo() || Date.now() - ultimaActividad < MIN_INACTIVO * 60000) return;
+    ultimaActividad = Date.now();
+    S.hayCambios = false;
+    try { await S.db.cerrarSesion(); } catch (e) { /* sin conexión */ }
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    S.ir('ingresar');
+    U.toast(`La sesión se cerró tras ${MIN_INACTIVO} minutos sin actividad.`, 'error');
+  }, 30000);
+
   S.arrancar = async () => {
     const app = U.$('#app');
     U.cargando(app, 'Iniciando SAES…');

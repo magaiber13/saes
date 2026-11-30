@@ -132,7 +132,7 @@
       async iniciar() {
         db = leer();
         if (!db) { db = await S.semillaDemo(hash); guardar(); }
-        const id = localStorage.getItem(SESION);
+        const id = sessionStorage.getItem(SESION);
         yo = id ? db.perfiles.find((p) => p.id === id && p.activo) || null : null;
         return yo;
       },
@@ -141,10 +141,10 @@
         const p = db.perfiles.find((x) => x.usuario === u);
         if (!p || db.claves[p.id] !== (await hash(clave))) throw new Error('Usuario o contraseña incorrectos.');
         if (!p.activo) throw new Error('El usuario está desactivado. Consulta al administrador.');
-        yo = p; localStorage.setItem(SESION, p.id);
+        yo = p; sessionStorage.setItem(SESION, p.id);
         return yo;
       },
-      async cerrarSesion() { yo = null; localStorage.removeItem(SESION); },
+      async cerrarSesion() { yo = null; sessionStorage.removeItem(SESION); },
       async cambiarClave(nueva) { db.claves[yo.id] = await hash(nueva); guardar(); },
       async crearUsuario({ usuario, nombre, cargo, rol, clave }) {
         usuario = String(usuario || '').trim().toLowerCase();
@@ -209,7 +209,7 @@
         if (!a) return pendientes.length ? { vacio: true, pendientes } : null;
         return { fecha: a.fecha, turno: a.turno, operador_nombre: a.operador_nombre, mangueras: U.copia(a.datos.mangueras), glp: U.copia(a.datos.glp), fact_siguiente: a.calculo && a.calculo.glp ? a.calculo.glp.factSiguiente : null, pendientes };
       },
-      async reiniciarDemo() { localStorage.removeItem(CLAVE); localStorage.removeItem(SESION); db = null; yo = null; },
+      async reiniciarDemo() { localStorage.removeItem(CLAVE); sessionStorage.removeItem(SESION); db = null; yo = null; },
     };
     return api;
   }
@@ -217,9 +217,11 @@
   // ================= Modo Supabase =================
   function crearSupabase() {
     const crear = (opts) => window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, opts);
-    const sb = crear();
+    // La sesión se guarda en sessionStorage: se borra al cerrar el navegador (equipos compartidos).
+    try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token$/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* sin acceso */ }
+    const sb = crear({ auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true } });
     let yo = null;
-    const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.includes('@') ? u : `${u}@${CFG.DOMINIO_CORREO || 'saes.local'}`; };
+    const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.includes('@') ? u : `${u}@${CFG.DOMINIO_CORREO || 'sistemasaes.com'}`; };
     const err = (e) => { if (!e) return; const m = e.message || String(e); if (/duplicate key.*arqueos/i.test(m)) throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.'); throw new Error(m); };
     async function cargarPerfil(uid) { const { data, error } = await sb.from('perfiles').select('*').eq('id', uid).maybeSingle(); err(error); return data; }
 

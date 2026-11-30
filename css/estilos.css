@@ -175,8 +175,8 @@ dialog.dialogo.bcb-panel { width: min(620px, calc(100% - 24px)); padding: 18px 2
 .cuenta h4 { text-transform: none; color: var(--texto); letter-spacing: 0; } .cuenta h4 small { color: var(--suave); font-weight: 500; }
 .barras { display: grid; gap: 6px; }
 .barra-fila { display: grid; grid-template-columns: 52px 1fr 130px; gap: 10px; align-items: center; font-size: .88rem; }
-.barra { background: #eef2f7; border-radius: 6px; height: 16px; overflow: hidden; }
-.barra i { display: block; height: 100%; background: var(--turquesa); border-radius: 6px; }
+.barra-graf { background: #eef2f7; border-radius: 6px; height: 16px; overflow: hidden; }
+.barra-graf i { display: block; height: 100%; background: var(--turquesa); border-radius: 6px; }
 .barra-fila b { text-align: right; font-variant-numeric: tabular-nums; }
 
 .concilia { margin-top: 12px; border-radius: 10px; padding: 12px 14px; border: 1px solid var(--linea); background: #f8fafc; display: grid; gap: 4px; }
