@@ -60,6 +60,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--turquesa); outli
 .lateral a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; color: var(--texto); text-decoration: none; font-weight: 500; }
 .lateral a:hover { background: #f1f5f9; }
 .lateral a.activo { background: #e6f7f5; color: #0f766e; font-weight: 700; }
+.lateral a.enlace-manual { margin-top: 10px; border-top: 1px solid var(--borde, #e2e8f0); border-radius: 0 0 9px 9px; padding-top: 12px; }
 .lateral .ico { width: 22px; text-align: center; font-size: .9rem; }
 main { flex: 1; min-width: 0; padding: 22px 24px 120px; max-width: 1200px; }
 

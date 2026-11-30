@@ -100,6 +100,7 @@
   <ul>
     <li>Turnos Mañana, Tarde y Noche (se cambian en Configuración). GNV está registrado pero desactivado.</li>
     <li>Depósitos: la cuenta de precio nacional recibe la venta (total esperado menos diferencial) menos POS; el POS de GLP se descuenta junto con gasolina, como en el Supervisor V9. La cuenta diferencial recibe la venta a precio internacional y el ajuste referencial. Las ventas se calculan desde los arqueos, ya no se escriben a mano.</li>
+    <li>La hoja para el banco se imprime con el mismo formato del Supervisor V9 (corte de billetes, diferencia, faltantes por operador, montos por cuenta, total, origen y destino). El detalle completo del depósito se sigue viendo en pantalla y se puede imprimir aparte. El teléfono del pie se toma de Configuración.</li>
     <li>Se agregó “Devolver al operador” durante la revisión, para que el operador corrija un dato que solo él conoce.</li>
     <li>El supervisor puede corregir cualquier dato en revisión (lecturas, efectivo, POS y precios), siempre con motivo; todo queda en la auditoría.</li>
     <li>Los montos se calculan en el navegador. La base de datos controla permisos, estados y auditoría, pero no vuelve a calcular los montos.</li>
@@ -134,6 +135,7 @@
     <tr><td><code>js/app.js</code>, <code>js/v-arqueos.js</code>, <code>js/v-gestion.js</code></td><td>Pantallas.</td></tr>
     <tr><td><code>supabase/esquema.sql</code></td><td>Tablas, reglas de seguridad (RLS), estados, auditoría y datos iniciales.</td></tr>
     <tr><td><code>supabase/migracion_*.sql</code></td><td>Cambios de la base de datos para un sistema que ya está en línea (ver punto 7).</td></tr>
+    <tr><td><code>manuales/</code></td><td>Manuales de usuario en PDF (operador, supervisor y administrador). Cada usuario abre el suyo desde “Manual de usuario” en el menú.</td></tr>
     <tr><td><code>js/vendor/</code></td><td>Librerías incluidas: Supabase JS 2.45.4 y SheetJS 0.18.5 (Excel).</td></tr>
   </table>
 </section>

@@ -253,6 +253,76 @@
     };
   };
 
+  // ----- Hoja para el banco: mismo formato que la del Supervisor V9 (solo lo que necesita el banco) -----
+  S.HOJA_BANCO = {
+    origen: 'Venta de combustible gasolina, diésel y GLP a la población de Pto. Suárez y Quijarro',
+    destino: 'Envío de remesa oficina YPFB, Distrito Comercial Oriente',
+  };
+  function imprimirHojaBanco(d) {
+    const res = d.resumen || {};
+    const est = S.cat.estacion || {};
+    const estacion = (res.estacion || est.nombre || 'EESS').toUpperCase();
+    const fecha = U.fecha(String(d.created_at || U.hoy()).slice(0, 10));
+    const bs = (v) => U.bs(v);
+    const denomTxt = (v) => (v % 1 !== 0 ? Number(v).toFixed(2).replace('.', ',') : String(v));
+    const cortes = (res.denominaciones || []).filter((x) => x.cantidad || x.importe)
+      .map((x) => `<tr><td>Bs ${denomTxt(x.denom)}</td><td class="c">×</td><td class="n">${x.cantidad}</td><td class="c">=</td><td class="n">${bs(x.importe)}</td></tr>`).join('');
+    // faltantes por operador (los registrados en el depósito)
+    const porOp = {};
+    const filasF = res.faltantesRegistro ? res.faltantesRegistro.filter((f) => !f.quitado && C.n(f.monto) > 0).map((f) => ({ operador: f.operador, monto: C.n(f.monto) }))
+      : (res.faltantes || []).map((f) => ({ operador: f.operador, monto: C.n(f.monto) }));
+    filasF.forEach((f) => { porOp[f.operador] = C.r2((porOp[f.operador] || 0) + f.monto); });
+    const falt = Object.entries(porOp);
+    // movimientos por cuenta: primero por producto y luego por día, como en el V9
+    const cuentas = (res.cuentas || []).map((c) => {
+      const cfg = (est.cuentas || []).find((x) => x.clave === c.clave) || {};
+      const orden = cfg.productos || [...new Set(c.filas.map((f) => f.grupo))];
+      const filas = [...c.filas].sort((a, b) => (orden.indexOf(a.grupo) - orden.indexOf(b.grupo)) || String(a.fecha).localeCompare(String(b.fecha)));
+      return { ...c, movimientos: filas.map((f) => C.n(f.monto)).filter((v) => Math.abs(v) >= 0.005) };
+    }).filter((c) => c.movimientos.length);
+    const dif = C.n(res.diferenciaDeposito);
+    const colorDif = Math.abs(dif) < 0.005 ? '#2e7d46' : dif < 0 ? '#c62828' : '#7b3fb8';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Hoja para el banco ${U.esc(d.codigo || '')}</title>
+    <style>
+      @page{size:A4 portrait;margin:8mm} *{box-sizing:border-box}
+      html,body{margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif}
+      body{padding:8mm;font-size:10px;line-height:1.12}
+      .hoja{width:100%;max-width:100mm;margin:0 auto}
+      .cab{text-align:center;border-bottom:1.5px solid #222;padding-bottom:2mm;margin-bottom:2mm}
+      h1{font-size:14px;margin:0} .meta{font-size:9px;color:#333;margin-top:1mm}
+      h2{font-size:11px;margin:0 0 1.5mm;text-transform:uppercase;border-bottom:1px solid #777;padding-bottom:.8mm}
+      h3{font-size:9.5px;margin:1.5mm 0 .8mm}
+      .sec,.cta{break-inside:avoid;page-break-inside:avoid}
+      table{width:100%;border-collapse:collapse;margin:0 0 1mm}
+      td{padding:.65mm 1mm;border-bottom:.4px solid #ddd;font-size:8.5px}
+      .n{text-align:right;white-space:nowrap} .c{text-align:center;width:12px}
+      .tot,.dif{border:1px solid #777;padding:1.5mm;font-size:10px;font-weight:700;margin-top:1mm}
+      .dif{color:${colorDif}}
+      .cta{margin:4mm 0;border-top:1px solid #777;padding-top:2mm;text-align:center}
+      .cta .est{font-size:9px} .cta h3{font-size:10px;margin:1mm 0} .cta .num{font-weight:700;font-size:11px;margin-bottom:1mm}
+      .cta table{width:58%;margin:0 auto} .cta td:first-child{width:30%;text-align:center}
+      .pie{margin-top:2.5mm;padding-top:1.5mm;border-top:1px solid #888;font-size:7.5px;line-height:1.2}
+      .btn{margin-bottom:3mm;padding:7px 14px;font-size:12px}
+      @media print{body{padding:0}.btn{display:none}}
+    </style></head><body>
+      <button class="btn" onclick="window.print()">🖨️ Imprimir</button>
+      <div class="hoja">
+        <div class="cab"><h1>${U.esc(estacion)}</h1><div class="meta">${fecha}</div></div>
+        <div class="sec"><h2>Corte de billetes</h2><table>${cortes || '<tr><td>Sin cortes registrados</td></tr>'}</table>
+          <div class="tot">TOTAL EFECTIVO: ${bs(res.totalDenominaciones)}</div><div class="dif">DIFERENCIA: ${bs(dif)}</div></div>
+        ${falt.length ? `<div class="sec"><h3>Faltantes por operador</h3><table>${falt.map(([o, m]) => `<tr><td>${U.esc(o)}</td><td class="n">${bs(m)}</td></tr>`).join('')}</table></div>` : ''}
+        <div class="sec"><h2>Depósitos a cuenta</h2>
+          ${cuentas.map((c) => `<div class="cta"><div class="est">${U.esc(estacion)}</div><h3>${U.esc(c.nombre)}</h3><div class="num">${U.esc(c.numero)}</div>
+            <table>${c.movimientos.map((v, i) => `<tr><td class="c">${i + 1}</td><td class="n">${bs(v)}</td></tr>`).join('')}</table></div>`).join('') || '<div>Sin depósitos calculados.</div>'}
+          <div class="tot">TOTAL A DEPOSITAR: ${bs(res.totalDepositar)}</div></div>
+        <div class="pie"><b>ORIGEN:</b> ${U.esc(S.HOJA_BANCO.origen)} · <b>DESTINO:</b> ${U.esc(S.HOJA_BANCO.destino)}${est.telefono ? ` · <b>Nro. Cell:</b> ${U.esc(est.telefono)}` : ''}</div>
+      </div></body></html>`;
+    const w = window.open('', '_blank');
+    if (!w) { U.toast('El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio e inténtalo de nuevo.', 'error'); return; }
+    w.document.write(html); w.document.close();
+  }
+  S.imprimirHojaBanco = imprimirHojaBanco;
+
   V.deposito = async (cont, id) => {
     const d = await S.db.obtener('depositos', id);
     if (!d) throw new Error('Depósito no encontrado.');
@@ -265,7 +335,8 @@
         ${htmlConsolidado(res)}
         <div class="firmas solo-imprimir"><div>Elaborado por<br>${U.esc(d.creado_por_nombre || '')}</div><div>Recibido por</div></div>
       </section>
-      <div class="acciones no-imprimir"><button class="primario" onclick="window.print()">Imprimir hoja de depósito</button><button id="exp">Exportar a Excel</button>${d.estado === 'vigente' ? '<button class="peligro" id="anular">Anular depósito</button>' : ''}</div>`;
+      <div class="acciones no-imprimir"><button class="primario" id="hoja-banco">🏦 Imprimir hoja para el banco</button><button onclick="window.print()">Imprimir detalle completo</button><button id="exp">Exportar a Excel</button>${d.estado === 'vigente' ? '<button class="peligro" id="anular">Anular depósito</button>' : ''}</div>`;
+    U.$('#hoja-banco', cont).onclick = () => imprimirHojaBanco(d);
     U.$('#exp', cont).onclick = () => {
       const hojas = [
         { nombre: 'Resumen', filas: [['Depósito', d.codigo], ['Estación', res.estacion || ''], ['Desde', d.desde], ['Hasta', d.hasta], [], ['Total ventas (esperado)', res.totales.esperado], ['POS', res.totales.pos], ['Total a depositar', res.totalDepositar], ['Efectivo según arqueos', res.totales.efectivo], ['Efectivo para el banco', res.totalDenominaciones], ['Ajustes manuales', res.hayAjustes ? (res.motivoAjustes || 'Sí') : 'No'], ['Diferencia (faltantes/sobrantes)', res.diferenciaDeposito], ['Total faltantes', res.totalFaltantes]] },
