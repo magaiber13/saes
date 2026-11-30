@@ -85,7 +85,7 @@
         <nav class="lateral" id="lateral">${items.map((m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}"><span class="ico">${m.i}</span>${U.esc(m.t)}</a>`).join('')}<a href="manuales/manual-${p.rol}.pdf" target="_blank" rel="noopener" class="enlace-manual"><span class="ico">📘</span>Manual de usuario</a></nav>
         <main id="contenido" tabindex="-1"></main>
       </div>
-      <button type="button" class="bcb-fab no-imprimir" id="bcb-fab">💵 Verificar billete</button>`;
+      <button type="button" class="bcb-fab no-imprimir" id="bcb-fab" title="Verificar billete Serie B">💵 <span>Verificar billete</span></button>`;
     U.$('#bcb-fab').onclick = () => S.abrirVerificador();
     U.$('#btn-menu').onclick = () => U.$('#lateral').classList.toggle('abierto');
     U.$('#lateral').onclick = (e) => { if (e.target.closest('a')) U.$('#lateral').classList.remove('abierto'); };

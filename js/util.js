@@ -121,11 +121,14 @@
   };
 
   // Tabla HTML simple a partir de columnas
-  U.tabla = (cols, filas, { vacio = 'Sin registros.', pie = null, clase = '' } = {}) => {
+  // En el celular, las tablas de 5 columnas o más (o con apilar: true) se muestran como tarjetas:
+  // cada celda lleva su título en data-l. Columna con movil: false se oculta en el celular; ancho: true ocupa toda la tarjeta.
+  U.tabla = (cols, filas, { vacio = 'Sin registros.', pie = null, clase = '', apilar = cols.length >= 5 } = {}) => {
     if (!filas.length) return `<div class="vacio">${U.esc(vacio)}</div>`;
-    return `<div class="tabla-scroll"><table class="tabla ${clase}"><thead><tr>${cols.map((c) => `<th class="${c.num ? 'num' : ''}">${U.esc(c.t)}</th>`).join('')}</tr></thead>
-      <tbody>${filas.map((f) => `<tr${f._attr ? ' ' + f._attr : ''}>${cols.map((c) => `<td class="${c.num ? 'num' : ''}">${c.f ? c.f(f) : U.esc(f[c.k])}</td>`).join('')}</tr>`).join('')}</tbody>
-      ${pie ? `<tfoot><tr>${pie.map((p, i) => `<td class="${cols[i] && cols[i].num ? 'num' : ''}">${p ?? ''}</td>`).join('')}</tr></tfoot>` : ''}</table></div>`;
+    const cls = (c) => [c && c.num ? 'num' : '', c && c.movil === false ? 'oc-movil' : '', c && c.ancho ? 'td-ancho' : ''].filter(Boolean).join(' ');
+    return `<div class="tabla-scroll"><table class="tabla ${apilar ? 'apilar' : ''} ${clase}"><thead><tr>${cols.map((c) => `<th class="${c.num ? 'num' : ''}">${U.esc(c.t)}</th>`).join('')}</tr></thead>
+      <tbody>${filas.map((f) => `<tr${f._attr ? ' ' + f._attr : ''}>${cols.map((c) => `<td class="${cls(c)}" data-l="${U.esc(c.t)}">${c.f ? c.f(f) : U.esc(f[c.k])}</td>`).join('')}</tr>`).join('')}</tbody>
+      ${pie ? `<tfoot><tr>${pie.map((p, i) => `<td class="${cls(cols[i])}" data-l="${i > 0 && p != null && p !== '' && cols[i] ? U.esc(cols[i].t) : ''}">${p ?? ''}</td>`).join('')}</tr></tfoot>` : ''}</table></div>`;
   };
 
   U.cargando = (cont, texto = 'Cargando…') => { cont.innerHTML = `<div class="cargando"><span class="giro"></span>${U.esc(texto)}</div>`; };

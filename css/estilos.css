@@ -293,6 +293,45 @@ dialog.dialogo form { padding: 20px; }
 }
 @media (max-width: 480px) { .usuario small { display: none; } .resumen-flotante .btn { display: none; } }
 
+/* Barra flotante de la revisión (resultado en vivo; al tocarla baja a los botones) */
+.rev-flotante { display: none; }
+@media (max-width: 860px) {
+  .rev-flotante { position: fixed; bottom: 10px; left: 10px; right: 10px; z-index: 15; display: flex; gap: 10px; align-items: center; background: var(--marino); color: #fff; border: none; border-radius: 14px; padding: 8px 12px; box-shadow: 0 8px 24px rgba(13, 42, 79, .3); text-align: left; font: inherit; }
+  .rev-flotante > span { display: flex; flex-direction: column; line-height: 1.15; flex: 1; min-width: 0; }
+  .rev-flotante small { font-size: .68rem; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rev-flotante b { font-variant-numeric: tabular-nums; font-size: .9rem; white-space: nowrap; }
+  .rev-flotante .rf-ir { flex: 0 0 auto; font-size: .78rem; font-weight: 700; background: rgba(255, 255, 255, .15); border-radius: 8px; padding: 6px 8px; }
+  .rev-flotante.faltante #rf-dif { color: #fca5a5; } .rev-flotante.cuadrado #rf-dif, .rev-flotante.tolerancia #rf-dif { color: #86efac; } .rev-flotante.sobrante #rf-dif { color: #93c5fd; }
+  body:has(.rev-flotante) .bcb-fab { bottom: 76px; }
+  .rev-flotante:hover, .rev-flotante:active, .rev-flotante:focus { background: var(--marino); color: #fff; }
+}
+
+/* Celular: tablas como tarjetas, datos y revisión más compactos */
+@media (max-width: 640px) {
+  .tabla.apilar, .tabla.apilar tbody, .tabla.apilar tfoot { display: block; }
+  .tabla.apilar thead { display: none; }
+  .tabla.apilar tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--linea); border-radius: 10px; background: #fff; }
+  .tabla.apilar tfoot tr { background: #f8fafc; }
+  .tabla.apilar td, .tabla.apilar .num { border: none; padding: 0; text-align: left; white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+  .tabla.apilar td::before { content: attr(data-l); display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--suave); margin-bottom: 1px; }
+  .tabla.apilar td[data-l=""]::before { display: none; }
+  .tabla.apilar td:empty, .tabla.apilar .oc-movil { display: none; }
+  .tabla.apilar .td-ancho { grid-column: 1 / -1; }
+  .tabla.apilar tr.clic:hover td { background: none; } .tabla.apilar tr.clic:active { background: #f0fdfa; }
+  .cambios { max-width: none; }
+  dl.datos, dl.datos.col2 { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 6px 12px; }
+  dl.datos dd { overflow-wrap: anywhere; }
+  .lectura-resumen b { white-space: nowrap; }
+  .tarjeta.revision { padding: 12px; }
+  .revision .bloque { padding: 10px; margin-bottom: 10px; }
+  .dispensador { padding: 8px; } .manguera { padding: 8px; }
+  .manguera .campo { flex-basis: 110px; }
+  .grilla-cortes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .corte-item { padding: 6px; } .corte-item input { padding-left: 4px; padding-right: 4px; }
+  .revision .acciones { display: grid; grid-template-columns: 1fr 1fr; } .revision .acciones button { width: 100%; }
+  .revision .acciones #rev-aprobar { order: -1; }
+  .bcb-fab { padding: 9px 11px; right: 12px; } .bcb-fab span { display: none; }
+}
+
 /* Impresión */
 @media print {
   @page { size: letter; margin: 2cm; }

@@ -267,7 +267,10 @@
           <button id="rev-faltante" class="peligro">Registrar faltante pendiente</button>
           <button id="rev-devolver">Devolver al operador</button>
         </div>
-      </section>`;
+      </section>
+      <button type="button" class="rev-flotante no-imprimir" id="rev-flotante" title="Ir a los botones de la revisión">
+        <span><small>Esperado</small><b id="rf-esp"></b></span><span><small id="rf-txt"></small><b id="rf-dif"></b></span><span class="rf-ir">Acciones ↓</span>
+      </button>`;
     U.$('#zona-lectura').hidden = true;
     let original = null;
     let ultimo = null;
@@ -279,6 +282,8 @@
         if (!el) return;
         el.className = 'resultado-arqueo ' + r.resultado;
         el.innerHTML = `<div><span>Esperado</span><b>${U.bs(r.esperado)}</b></div><div><span>Recibido</span><b>${U.bs(r.recibido)}</b></div><div class="res-dif"><span>${C.textoResultado(r.resultado)}</span><b>${U.bs(Math.abs(r.diferencia))}</b></div>`;
+        const fl = U.$('#rev-flotante', zona);
+        if (fl) { fl.className = 'rev-flotante no-imprimir ' + r.resultado; U.$('#rf-esp', fl).textContent = U.bs(r.esperado); U.$('#rf-txt', fl).textContent = C.textoResultado(r.resultado); U.$('#rf-dif', fl).textContent = U.bs(Math.abs(r.diferencia)); }
         const ap = U.$('#rev-aprobar', zona), fa = U.$('#rev-faltante', zona);
         if (ap) { ap.disabled = r.resultado === 'faltante'; ap.title = r.resultado === 'faltante' ? 'Con faltante no se puede aprobar: regulariza o registra el faltante pendiente.' : ''; }
         if (fa) fa.disabled = r.resultado !== 'faltante';
@@ -312,6 +317,7 @@
         S.mostrar();
       } catch (e) { U.toast(e.message, 'error'); }
     }
+    U.$('#rev-flotante', zona).onclick = () => U.$('#rev-res', zona).scrollIntoView({ behavior: 'smooth', block: 'start' });
     U.$('#rev-guardar', zona).onclick = () => ejecutar('guardar', '');
     U.$('#rev-aprobar', zona).onclick = () => ejecutar('aprobar', 'Arqueo aprobado', { t: 'Aprobar arqueo', x: (r) => `Esperado ${U.bs(r.esperado)} · Recibido ${U.bs(r.recibido)}.<br>Una vez aprobado, el arqueo queda bloqueado y no se puede corregir.`, b: 'Aprobar', c: 'primario' });
     U.$('#rev-faltante', zona).onclick = () => ejecutar('faltante', 'Faltante pendiente registrado', { t: 'Registrar faltante pendiente', x: (r) => `El operador no entregó ${U.bs(-r.diferencia)}.<br>El arqueo quedará bloqueado con faltante pendiente y se incluirá en el historial de faltantes.`, b: 'Registrar faltante', c: 'peligro' });
@@ -340,7 +346,7 @@
     return claves.slice(0, 12).map((k) => `<div><code>${U.esc(k)}</code>: ${U.esc(a[k] ?? '—')} → <b>${U.esc(d[k] ?? '—')}</b></div>`).join('') + (claves.length > 12 ? `<div>… y ${claves.length - 12} campos más</div>` : '');
   };
   function tablaAuditoria(filas) {
-    return U.tabla([{ t: 'Fecha', f: (x) => U.fechaHora(x.fecha) }, { t: 'Usuario', k: 'usuario_nombre' }, { t: 'Motivo', k: 'motivo' }, { t: 'Cambios', f: (x) => `<div class="cambios">${S.cambiosAuditoria(x)}</div>` }], filas, { vacio: 'Sin cambios registrados.' });
+    return U.tabla([{ t: 'Fecha', f: (x) => U.fechaHora(x.fecha) }, { t: 'Usuario', k: 'usuario_nombre' }, { t: 'Motivo', k: 'motivo' }, { t: 'Cambios', ancho: 1, f: (x) => `<div class="cambios">${S.cambiosAuditoria(x)}</div>` }], filas, { vacio: 'Sin cambios registrados.', apilar: true });
   }
   S.tablaAuditoria = tablaAuditoria;
 
@@ -371,7 +377,7 @@
     const cols = [
       { t: 'Fecha', f: (a) => U.fecha(a.fecha) }, { t: 'Turno', k: 'turno' }, { t: 'Producto', f: (a) => U.esc(S.srv.nombreProducto(a.producto_id)) },
       ...(gestor ? [{ t: 'Operador', k: 'operador_nombre' }] : []),
-      { t: 'Esperado', num: 1, f: (a) => U.bs(a.esperado) }, { t: 'Efectivo', num: 1, f: (a) => U.bs(a.efectivo) }, { t: 'POS', num: 1, f: (a) => U.bs(a.pos) },
+      { t: 'Esperado', num: 1, f: (a) => U.bs(a.esperado) }, { t: 'Efectivo', num: 1, movil: false, f: (a) => U.bs(a.efectivo) }, { t: 'POS', num: 1, movil: false, f: (a) => U.bs(a.pos) },
       { t: 'Resultado', f: (a) => U.difTxt(a.diferencia) }, { t: 'Estado', f: (a) => U.estado(a.estado) },
     ];
     const pie = ['Total ' + filas.length, '', '', ...(gestor ? [''] : []), U.bs(suma('esperado')), U.bs(suma('efectivo')), U.bs(suma('pos')), U.bs(suma('diferencia')), ''];
