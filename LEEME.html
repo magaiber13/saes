@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAES · Guía de instalación</title>
+<style>
+  :root { --marino: #0d2a4f; --turquesa: #14b8a6; --linea: #dde3ec; --suave: #5b6678; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #172033; background: #f3f6fa; line-height: 1.6; }
+  header { background: var(--marino); color: #fff; padding: 18px 16px; }
+  header img { height: 56px; border-radius: 8px; vertical-align: middle; }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 16px 60px; }
+  section { background: #fff; border: 1px solid var(--linea); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  h1 { font-size: 1.5rem; margin: 10px 0 0; } h2 { font-size: 1.2rem; margin-top: 0; color: var(--marino); }
+  ol li, ul li { margin-bottom: 6px; }
+  code, kbd { background: #eef2f7; padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+  .aviso { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 14px; }
+  .ok { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 10px 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; } td, th { border-bottom: 1px solid var(--linea); padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f5f7fb; }
+</style>
+</head>
+<body>
+<header><img src="img/logo.jpg" alt="SAES"><h1>Guía de instalación y uso</h1></header>
+<main>
+
+<section>
+  <h2>1. ¿Qué es esta carpeta?</h2>
+  <p>Es el sistema web <b>SAES</b> (Sistema de Arqueos para Estaciones de Servicio) para la Estación de Servicio Mariscal Sucre. Funciona en el navegador, en computadora o celular.</p>
+  <p>Tiene dos formas de trabajar:</p>
+  <ul>
+    <li><b>Modo demostración</b> (así viene): no necesita internet ni cuentas. Los datos se guardan solo en el navegador donde lo abres. Sirve para probar y mostrar el sistema.</li>
+    <li><b>Modo real</b>: los datos se guardan en una base de datos en internet (Supabase), y todos los usuarios ven la misma información desde cualquier equipo.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>2. Probar ahora (modo demostración)</h2>
+  <ol>
+    <li>La forma más fácil: descarga <code>SAES_sistema_completo.html</code> (un solo archivo con todo incluido) y ábrelo con doble clic en Chrome o Edge. También puedes abrir <code>index.html</code>, pero solo si está junto a las carpetas <code>css</code>, <code>js</code> e <code>img</code>.</li>
+    <li>Presiona <b>Ingresar</b> y elige uno de los usuarios de prueba:
+      <table><tr><th>Usuario</th><th>Contraseña</th><th>Rol</th></tr>
+        <tr><td>admin</td><td>admin123</td><td>Administrador</td></tr>
+        <tr><td>supervisor</td><td>super123</td><td>Supervisor</td></tr>
+        <tr><td>operador1</td><td>op1234</td><td>Operador</td></tr>
+        <tr><td>operador2</td><td>op1234</td><td>Operador</td></tr></table>
+    </li>
+    <li>Ya hay arqueos de ejemplo de los tres días anteriores. Para volver a empezar, usa <b>Reiniciar datos de demostración</b> en la pantalla de ingreso.</li>
+  </ol>
+  <p><b>Recorrido sugerido:</b> operador1 registra un arqueo y lo envía → supervisor inicia la revisión, corrige si hace falta y aprueba o registra el faltante → supervisor crea el depósito → admin emite la llamada de atención desde el Historial de faltantes y revisa la Auditoría.</p>
+</section>
+
+<section>
+  <h2>3. Conectar la base de datos real (Supabase)</h2>
+  <p class="aviso">Nunca compartas por chat ni pegues en ningún archivo la contraseña de la base de datos ni la clave <b>service_role</b>. Solo se usa la clave <b>anon public</b>, que es pública por diseño.</p>
+  <ol>
+    <li>Entra a <b>supabase.com</b>, crea una cuenta gratuita con tu correo y presiona <b>New project</b>. Nombre: <code>saes</code>. Elige una contraseña de base de datos (guárdala tú) y la región más cercana (São Paulo).</li>
+    <li>Cuando el proyecto esté listo, abre <b>SQL Editor</b> → <b>New query</b>. Abre el archivo <code>supabase/esquema.sql</code> con el Bloc de notas, copia todo, pégalo y presiona <b>Run</b>. Debe decir “Success”.</li>
+    <li>Abre <b>Authentication</b> → <b>Sign In / Providers</b> → <b>Email</b> y <b>desactiva “Confirm email”</b>. Guarda. (Los usuarios del sistema no usan correos reales.)</li>
+    <li>Abre <b>Authentication</b> → <b>Users</b> → <b>Add user</b> → <b>Create new user</b>. Correo: <code>admin@saes.local</code>, una contraseña de al menos 6 caracteres, y marca <b>Auto Confirm User</b>.</li>
+    <li>Vuelve a <b>SQL Editor</b> y ejecuta esta línea para convertirlo en administrador:<br>
+      <code>update public.perfiles set rol = 'administrador', activo = true, nombre = 'Administrador' where usuario = 'admin';</code></li>
+    <li>Abre <b>Project Settings</b> → <b>API</b> (o <b>Data API / API Keys</b>). Copia el <b>Project URL</b> y la clave <b>anon public</b>.</li>
+    <li>Abre <code>js/config.js</code> con el Bloc de notas y pégalos entre las comillas de <code>SUPABASE_URL</code> y <code>SUPABASE_ANON_KEY</code>. Guarda.</li>
+    <li>Abre <code>index.html</code>. Ya no aparece la franja amarilla de demostración. Ingresa con usuario <code>admin</code> y tu contraseña.</li>
+    <li>En <b>Usuarios</b> crea a los supervisores y operadores. Cada uno ingresa con su usuario corto (por ejemplo <code>jperez</code>) y la contraseña que le asignes; después la puede cambiar en <b>Mi cuenta</b>.</li>
+  </ol>
+  <p class="ok">Seguridad: aunque alguien tenga la clave pública, no puede ver ni cambiar nada sin un usuario activo. Las cuentas nuevas nacen desactivadas y solo el administrador las activa. Las reglas de estados y la auditoría las aplica la base de datos, no el navegador.</p>
+  <p>Si Supabase rechaza el correo <code>@saes.local</code>, cambia <code>DOMINIO_CORREO</code> en <code>js/config.js</code> por otro dominio (por ejemplo el de la empresa) y crea el administrador con ese dominio.</p>
+</section>
+
+<section>
+  <h2>4. Publicarlo en internet (GitHub Pages)</h2>
+  <ol>
+    <li>Crea una cuenta gratuita en <b>github.com</b>.</li>
+    <li>Presiona <b>New repository</b>, nombre <code>saes</code>, tipo <b>Public</b>, y créalo.</li>
+    <li>Presiona <b>Add file</b> → <b>Upload files</b> y arrastra el contenido de esta carpeta (<code>index.html</code>, <code>LEEME.html</code> y las carpetas <code>css</code>, <code>js</code>, <code>img</code>). No hace falta subir <code>supabase</code> ni <code>pruebas</code>. Presiona <b>Commit changes</b>.</li>
+    <li>Ve a <b>Settings</b> → <b>Pages</b>. En <b>Source</b> elige <b>Deploy from a branch</b>, rama <code>main</code>, carpeta <code>/ (root)</code> y guarda.</li>
+    <li>En uno o dos minutos el sistema estará en <code>https://TU-USUARIO.github.io/saes/</code>. Esa dirección es la que usan los operadores desde el celular.</li>
+  </ol>
+  <p class="aviso">Un repositorio público deja ver el código a cualquiera. No contiene contraseñas, pero el archivo <code>supabase/esquema.sql</code> trae los números de las cuentas bancarias de depósito; por eso se recomienda no subir esa carpeta.</p>
+</section>
+
+<section>
+  <h2>5. Qué hace el sistema</h2>
+  <table>
+    <tr><th>Rol</th><th>Puede</th></tr>
+    <tr><td>Operador</td><td>Registrar arqueos (varios por día, reemplazos), guardar borrador, enviar, corregir mientras no empiece la revisión, ver su historial, sus faltantes y las llamadas de atención emitidas a su nombre.</td></tr>
+    <tr><td>Supervisor</td><td>Todo lo anterior y además: revisar arqueos de todos, corregir datos con motivo, aprobar, registrar faltante pendiente, devolver al operador, registrar pagos de faltantes, crear y anular depósitos, reportes y precios.</td></tr>
+    <tr><td>Administrador</td><td>Todo lo del supervisor y además: usuarios y roles, configuración de la estación y productos, auditoría general y llamadas de atención (memorándum editable e imprimible).</td></tr>
+  </table>
+  <p><b>Estados del arqueo:</b> Borrador → Enviado → En revisión → Aprobado o Con faltante pendiente → Incluido en depósito. Aprobado y con faltante quedan bloqueados.</p>
+  <p><b>Cálculos:</b> son los mismos de los prototipos Operador V13 y Supervisor V9 (lecturas, vales, calibración, precio internacional, precio referencial del diésel, redondeo a 0,10 Bs hacia arriba, GLP por garrafas con control de stock y facturas). Las pruebas están en <code>pruebas/pruebas-calculos.js</code> (se ejecutan con <code>node pruebas/pruebas-calculos.js</code>).</p>
+  <p><b>Tiempos:</b> el sistema mide solo el tiempo de registro (desde que el operador abre el formulario hasta que envía) y el de revisión (desde “Iniciar revisión” hasta aprobar). Aparecen en Reportes y sirven como datos reales para el documento de grado.</p>
+</section>
+
+<section>
+  <h2>6. Decisiones tomadas en esta primera versión</h2>
+  <ul>
+    <li>Turnos Mañana, Tarde y Noche (se cambian en Configuración). GNV está registrado pero desactivado.</li>
+    <li>Depósitos: la cuenta de precio nacional recibe la venta (total esperado menos diferencial) menos POS; el POS de GLP se descuenta junto con gasolina, como en el Supervisor V9. La cuenta diferencial recibe la venta a precio internacional y el ajuste referencial. Las ventas se calculan desde los arqueos, ya no se escriben a mano.</li>
+    <li>Se agregó “Devolver al operador” durante la revisión, para que el operador corrija un dato que solo él conoce.</li>
+    <li>El supervisor puede corregir cualquier dato en revisión (lecturas, efectivo, POS y precios), siempre con motivo; todo queda en la auditoría.</li>
+    <li>Los montos se calculan en el navegador. La base de datos controla permisos, estados y auditoría, pero no vuelve a calcular los montos.</li>
+    <li>Sin internet se puede llenar el arqueo (queda una copia en el equipo), pero para enviarlo hace falta conexión. Los prototipos podían trabajar sin conexión.</li>
+    <li>No se importan los Excel ni los datos de Google Drive de los prototipos.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>7. Archivos</h2>
+  <table>
+    <tr><td><code>index.html</code></td><td>Página principal del sistema.</td></tr>
+    <tr><td><code>js/config.js</code></td><td>Conexión con Supabase (vacía = modo demostración).</td></tr>
+    <tr><td><code>js/calculos.js</code></td><td>Cálculos del arqueo y de la consolidación de depósitos.</td></tr>
+    <tr><td><code>js/datos.js</code></td><td>Acceso a datos (Supabase o navegador) y reglas de permisos.</td></tr>
+    <tr><td><code>js/servicios.js</code></td><td>Flujo del arqueo, faltantes, llamadas y depósitos.</td></tr>
+    <tr><td><code>js/formulario.js</code></td><td>Formulario del arqueo (lecturas, GLP, POS, efectivo, verificador Serie B).</td></tr>
+    <tr><td><code>js/app.js</code>, <code>js/v-arqueos.js</code>, <code>js/v-gestion.js</code></td><td>Pantallas.</td></tr>
+    <tr><td><code>supabase/esquema.sql</code></td><td>Tablas, reglas de seguridad (RLS), estados, auditoría y datos iniciales.</td></tr>
+    <tr><td><code>js/vendor/</code></td><td>Librerías incluidas: Supabase JS 2.45.4 y SheetJS 0.18.5 (Excel).</td></tr>
+  </table>
+</section>
+</main>
+</body>
+</html>

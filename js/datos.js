@@ -1,0 +1,295 @@
+/* SAES · acceso a datos.
+   Dos modos con la misma interfaz:
+   - "supabase": base de datos real en la nube (cuando config.js tiene URL y clave pública).
+   - "local": modo demostración; guarda todo en este navegador (localStorage). */
+(function () {
+  const S = window.SAES; const U = S.u; const C = S.calc;
+  const CFG = window.SAES_CONFIG || {};
+  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos'];
+  const pk = (t) => (t === 'precios' ? 'grupo' : 'id');
+  const ahora = () => new Date().toISOString();
+
+  // Filtros comunes: {eq:{c:v}, en:{c:[..]}, desde:{c:v}, hasta:{c:v}, nulo:[c], noNulo:[c], orden:[[c,'desc']], limite}
+  function filtrar(filas, q) {
+    q = q || {};
+    let r = filas;
+    for (const [k, v] of Object.entries(q.eq || {})) r = r.filter((f) => f[k] === v);
+    for (const [k, v] of Object.entries(q.en || {})) r = r.filter((f) => v.includes(f[k]));
+    for (const [k, v] of Object.entries(q.desde || {})) r = r.filter((f) => f[k] != null && f[k] >= v);
+    for (const [k, v] of Object.entries(q.hasta || {})) r = r.filter((f) => f[k] != null && f[k] <= v);
+    for (const k of q.nulo || []) r = r.filter((f) => f[k] == null);
+    if (q.orden) {
+      r = r.slice().sort((a, b) => {
+        for (const [k, dir] of q.orden) {
+          const x = a[k] ?? '', y = b[k] ?? '';
+          if (x < y) return dir === 'desc' ? 1 : -1;
+          if (x > y) return dir === 'desc' ? -1 : 1;
+        }
+        return 0;
+      });
+    }
+    if (q.limite) r = r.slice(0, q.limite);
+    return r;
+  }
+
+  // ================= Reglas (copia en JavaScript de esquema.sql) =================
+  const esGestor = (rol) => rol === 'supervisor' || rol === 'administrador';
+  const sin = (o, campos) => { const c = { ...o }; campos.forEach((k) => delete c[k]); return JSON.stringify(c, Object.keys(c).sort()); };
+
+  function reglaArqueo(yo, op, antes, nueva) {
+    const r = yo && yo.activo ? yo.rol : null;
+    if (!r) throw new Error('Usuario no autorizado o desactivado');
+    if (op === 'INSERT') {
+      nueva.operador_id = yo.id;
+      if (!['borrador', 'enviado'].includes(nueva.estado)) throw new Error('Un arqueo nuevo solo puede guardarse como borrador o enviarse');
+      if (nueva.estado === 'enviado' && !nueva.enviado_en) nueva.enviado_en = ahora();
+      return;
+    }
+    if (op === 'DELETE') {
+      if (antes.estado === 'borrador' && antes.operador_id === yo.id) return;
+      throw new Error('Solo se pueden eliminar borradores propios');
+    }
+    if (nueva.operador_id !== antes.operador_id) throw new Error('No se puede cambiar el operador del arqueo');
+    if (antes.operador_id === yo.id && ['borrador', 'enviado'].includes(antes.estado) && ['borrador', 'enviado'].includes(nueva.estado)) {
+      if (nueva.estado === 'enviado' && !nueva.enviado_en) nueva.enviado_en = ahora();
+      return;
+    }
+    if (esGestor(r)) {
+      if (antes.estado === 'enviado' && nueva.estado === 'en_revision') { nueva.revisor_id = yo.id; nueva.revision_inicio = nueva.revision_inicio || ahora(); return; }
+      if (antes.estado === 'en_revision' && ['en_revision', 'enviado', 'aprobado', 'faltante_pendiente'].includes(nueva.estado)) {
+        if (nueva.estado === 'aprobado' && nueva.diferencia < -0.005) throw new Error('No se puede aprobar un arqueo con faltante. Regularice o registre el faltante pendiente.');
+        if (nueva.estado === 'faltante_pendiente' && nueva.diferencia >= -0.005) throw new Error('El arqueo no tiene faltante');
+        if (['aprobado', 'faltante_pendiente'].includes(nueva.estado)) { nueva.resultado = nueva.estado; nueva.revisado_en = ahora(); }
+        return;
+      }
+      const fijos = ['estado', 'deposito_id', 'updated_at', 'motivo_cambio'];
+      if (['aprobado', 'faltante_pendiente'].includes(antes.estado) && nueva.estado === 'incluido_deposito' && nueva.deposito_id) {
+        if (sin(nueva, fijos) !== sin(antes, fijos)) throw new Error('Un arqueo revisado no se puede modificar');
+        return;
+      }
+      if (antes.estado === 'incluido_deposito' && nueva.estado === antes.resultado && !nueva.deposito_id) {
+        if (sin(nueva, fijos) !== sin(antes, fijos)) throw new Error('Un arqueo revisado no se puede modificar');
+        return;
+      }
+    }
+    throw new Error('Cambio no permitido: el arqueo está en estado ' + antes.estado);
+  }
+
+  function reglaEscritura(yo, tabla, op, antes, nueva) {
+    const r = yo && yo.activo ? yo.rol : null;
+    if (tabla === 'arqueos') return reglaArqueo(yo, op, antes, nueva);
+    if (tabla === 'auditoria') throw new Error('La auditoría no se puede modificar');
+    if (op === 'DELETE') throw new Error('No se permite eliminar este registro');
+    const admin = r === 'administrador';
+    const permitido = {
+      estacion: admin, productos: admin, perfiles: admin,
+      precios: esGestor(r), faltantes: esGestor(r), depositos: esGestor(r), llamadas_atencion: admin,
+    }[tabla];
+    if (!permitido) throw new Error('No tienes permiso para modificar ' + tabla.replace('_', ' '));
+  }
+
+  function filtroLectura(yo, tabla, filas) {
+    if (!yo || !yo.activo) return tabla === 'perfiles' && yo ? filas.filter((f) => f.id === yo.id) : [];
+    if (esGestor(yo.rol)) return filas;
+    if (['arqueos', 'faltantes'].includes(tabla)) return filas.filter((f) => f.operador_id === yo.id);
+    if (tabla === 'llamadas_atencion') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitida');
+    if (['depositos', 'auditoria'].includes(tabla)) return [];
+    return filas;
+  }
+
+  // ================= Modo local (demostración) =================
+  function crearLocal() {
+    const CLAVE = 'saes_demo_v1', SESION = 'saes_demo_sesion';
+    let db = null, yo = null;
+    const leer = () => { try { const x = JSON.parse(localStorage.getItem(CLAVE)); return x && x.version === 1 ? x : null; } catch (e) { return null; } };
+    const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(db)); } catch (e) { throw new Error('No se pudo guardar en este navegador (espacio lleno o bloqueado).'); } };
+
+    async function hash(texto) {
+      try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('saes:' + texto));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      } catch (e) { // navegador sin crypto.subtle: hash simple (solo demostración)
+        let h = 5381; for (const ch of 'saes:' + texto) h = ((h << 5) + h + ch.charCodeAt(0)) | 0; return 'h' + h;
+      }
+    }
+
+    function auditar(tabla, accion, antes, despues) {
+      if (!AUDITADAS.includes(tabla)) return;
+      const limpiar = (o) => { if (!o) return o; const c = { ...o }; delete c.updated_at; delete c.motivo_cambio; return JSON.stringify(c); };
+      if (accion === 'UPDATE' && limpiar(antes) === limpiar(despues)) return;
+      const fila = despues || antes;
+      db.auditoria.push({
+        id: (db.auditoria.length ? Math.max(...db.auditoria.map((a) => a.id)) : 0) + 1,
+        fecha: ahora(), usuario_id: yo ? yo.id : null, usuario_nombre: yo ? yo.nombre : 'Sistema',
+        accion, tabla, registro_id: String(fila[pk(tabla)]), antes: U.copia(antes) || null, despues: U.copia(despues) || null,
+        motivo: despues ? despues.motivo_cambio || null : null,
+      });
+    }
+
+    const api = {
+      modo: 'local',
+      perfil: () => yo,
+      async iniciar() {
+        db = leer();
+        if (!db) { db = await S.semillaDemo(hash); guardar(); }
+        const id = localStorage.getItem(SESION);
+        yo = id ? db.perfiles.find((p) => p.id === id && p.activo) || null : null;
+        return yo;
+      },
+      async iniciarSesion(usuario, clave) {
+        const u = String(usuario || '').trim().toLowerCase().split('@')[0];
+        const p = db.perfiles.find((x) => x.usuario === u);
+        if (!p || db.claves[p.id] !== (await hash(clave))) throw new Error('Usuario o contraseña incorrectos.');
+        if (!p.activo) throw new Error('El usuario está desactivado. Consulta al administrador.');
+        yo = p; localStorage.setItem(SESION, p.id);
+        return yo;
+      },
+      async cerrarSesion() { yo = null; localStorage.removeItem(SESION); },
+      async cambiarClave(nueva) { db.claves[yo.id] = await hash(nueva); guardar(); },
+      async crearUsuario({ usuario, nombre, cargo, rol, clave }) {
+        usuario = String(usuario || '').trim().toLowerCase();
+        if (db.perfiles.some((p) => p.usuario === usuario)) throw new Error('Ya existe un usuario con ese nombre de usuario.');
+        const id = U.uuid();
+        await api.insertar('perfiles', { id, usuario, nombre, cargo, rol, activo: true, created_at: ahora(), motivo_cambio: 'Alta de usuario' });
+        db.claves[id] = await hash(clave); guardar();
+        return id;
+      },
+      async restablecerClave(id, clave) {
+        if (!yo || yo.rol !== 'administrador') throw new Error('Solo el administrador puede restablecer contraseñas');
+        db.claves[id] = await hash(clave); guardar();
+      },
+      async listar(tabla, q) { return U.copia(filtrar(filtroLectura(yo, tabla, db[tabla] || []), q)); },
+      async obtener(tabla, id) { return (await api.listar(tabla, { eq: { [pk(tabla)]: id } }))[0] || null; },
+      async insertar(tabla, fila) {
+        const nueva = { ...U.copia(fila) };
+        if (!nueva[pk(tabla)]) nueva[pk(tabla)] = U.uuid();
+        nueva.created_at = nueva.created_at || ahora(); nueva.updated_at = ahora();
+        if (tabla !== 'perfiles' || (yo && yo.rol === 'administrador')) reglaEscritura(yo, tabla, 'INSERT', null, nueva);
+        if (tabla === 'arqueos' && db.arqueos.some((a) => a.operador_id === nueva.operador_id && a.fecha === nueva.fecha && a.turno === nueva.turno && a.producto_id === nueva.producto_id))
+          throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.');
+        if ((tabla === 'llamadas_atencion' || tabla === 'depositos') && db[tabla].some((x) => x.codigo === nueva.codigo)) throw new Error('Código duplicado, intenta de nuevo.');
+        db[tabla].push(nueva);
+        auditar(tabla, 'INSERT', null, nueva);
+        guardar();
+        return U.copia(nueva);
+      },
+      async actualizar(tabla, id, cambios) {
+        const i = db[tabla].findIndex((f) => f[pk(tabla)] === id);
+        if (i < 0 || !filtroLectura(yo, tabla, [db[tabla][i]]).length) throw new Error('Registro no encontrado.');
+        const antes = db[tabla][i];
+        const nueva = { ...antes, ...U.copia(cambios), motivo_cambio: cambios.motivo_cambio ?? null, updated_at: ahora() };
+        reglaEscritura(yo, tabla, 'UPDATE', antes, nueva);
+        if (tabla === 'arqueos' && db.arqueos.some((a) => a.id !== id && a.operador_id === nueva.operador_id && a.fecha === nueva.fecha && a.turno === nueva.turno && a.producto_id === nueva.producto_id))
+          throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.');
+        db[tabla][i] = nueva;
+        if (yo && tabla === 'perfiles' && nueva.id === yo.id) yo = nueva;
+        auditar(tabla, 'UPDATE', antes, nueva);
+        guardar();
+        return U.copia(nueva);
+      },
+      async eliminar(tabla, id) {
+        const i = db[tabla].findIndex((f) => f[pk(tabla)] === id);
+        if (i < 0) throw new Error('Registro no encontrado.');
+        const antes = db[tabla][i];
+        reglaEscritura(yo, tabla, 'DELETE', antes, null);
+        db[tabla].splice(i, 1);
+        auditar(tabla, 'DELETE', antes, null);
+        guardar();
+      },
+      async ultimoCierre(producto, fecha, turnoOrden) {
+        const lista = filtrar(db.arqueos.filter((a) => a.producto_id === producto && a.estado !== 'borrador' && (a.fecha < fecha || (a.fecha === fecha && a.turno_orden < turnoOrden))),
+          { orden: [['fecha', 'desc'], ['turno_orden', 'desc'], ['enviado_en', 'desc']] });
+        const a = lista[0];
+        // Arqueos del mismo producto que siguen en borrador entre ese cierre y el turno actual (de cualquier operador)
+        const antes = (x) => x.fecha < fecha || (x.fecha === fecha && x.turno_orden < turnoOrden);
+        const despues = (x) => !a || x.fecha > a.fecha || (x.fecha === a.fecha && x.turno_orden > a.turno_orden);
+        const pendientes = db.arqueos.filter((x) => x.producto_id === producto && x.estado === 'borrador' && antes(x) && despues(x))
+          .sort((x, y) => (x.fecha + x.turno_orden).localeCompare(y.fecha + y.turno_orden))
+          .map((x) => ({ fecha: x.fecha, turno: x.turno, operador_nombre: x.operador_nombre }));
+        if (!a) return pendientes.length ? { vacio: true, pendientes } : null;
+        return { fecha: a.fecha, turno: a.turno, operador_nombre: a.operador_nombre, mangueras: U.copia(a.datos.mangueras), glp: U.copia(a.datos.glp), fact_siguiente: a.calculo && a.calculo.glp ? a.calculo.glp.factSiguiente : null, pendientes };
+      },
+      async reiniciarDemo() { localStorage.removeItem(CLAVE); localStorage.removeItem(SESION); db = null; yo = null; },
+    };
+    return api;
+  }
+
+  // ================= Modo Supabase =================
+  function crearSupabase() {
+    const crear = (opts) => window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, opts);
+    const sb = crear();
+    let yo = null;
+    const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.includes('@') ? u : `${u}@${CFG.DOMINIO_CORREO || 'saes.local'}`; };
+    const err = (e) => { if (!e) return; const m = e.message || String(e); if (/duplicate key.*arqueos/i.test(m)) throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.'); throw new Error(m); };
+    async function cargarPerfil(uid) { const { data, error } = await sb.from('perfiles').select('*').eq('id', uid).maybeSingle(); err(error); return data; }
+
+    function consulta(tabla, q) {
+      q = q || {};
+      let x = sb.from(tabla).select('*');
+      for (const [k, v] of Object.entries(q.eq || {})) x = x.eq(k, v);
+      for (const [k, v] of Object.entries(q.en || {})) x = x.in(k, v);
+      for (const [k, v] of Object.entries(q.desde || {})) x = x.gte(k, v);
+      for (const [k, v] of Object.entries(q.hasta || {})) x = x.lte(k, v);
+      for (const k of q.nulo || []) x = x.is(k, null);
+      for (const [k, dir] of q.orden || []) x = x.order(k, { ascending: dir !== 'desc', nullsFirst: false });
+      x = x.limit(q.limite || 5000);
+      return x;
+    }
+
+    const api = {
+      modo: 'supabase',
+      perfil: () => yo,
+      async iniciar() {
+        const { data } = await sb.auth.getSession();
+        if (!data.session) return null;
+        yo = await cargarPerfil(data.session.user.id);
+        if (!yo || !yo.activo) yo = null;
+        return yo;
+      },
+      async iniciarSesion(usuario, clave) {
+        const { data, error } = await sb.auth.signInWithPassword({ email: correo(usuario), password: clave });
+        if (error) throw new Error('Usuario o contraseña incorrectos.');
+        yo = await cargarPerfil(data.user.id);
+        if (!yo || !yo.activo) { await sb.auth.signOut(); yo = null; throw new Error('El usuario está desactivado o pendiente de activación. Consulta al administrador.'); }
+        return yo;
+      },
+      async cerrarSesion() { await sb.auth.signOut(); yo = null; },
+      async cambiarClave(nueva) { const { error } = await sb.auth.updateUser({ password: nueva }); err(error); },
+      async crearUsuario({ usuario, nombre, cargo, rol, clave }) {
+        // Cliente temporal para no cerrar la sesión del administrador
+        const tmp = crear({ auth: { persistSession: false, autoRefreshToken: false, storageKey: 'saes-alta-temporal' } });
+        const { data, error } = await tmp.auth.signUp({ email: correo(usuario), password: clave, options: { data: { usuario: String(usuario).trim().toLowerCase(), nombre } } });
+        if (error) throw new Error(/registered/i.test(error.message) ? 'Ya existe un usuario con ese nombre de usuario.' : error.message);
+        const id = data.user && data.user.id;
+        if (!id) throw new Error('Supabase no devolvió el usuario creado. Revisa que "Confirm email" esté desactivado.');
+        await api.actualizar('perfiles', id, { nombre, cargo, rol, activo: true, motivo_cambio: 'Alta de usuario' });
+        return id;
+      },
+      async restablecerClave(id, clave) { const { error } = await sb.rpc('admin_restablecer_clave', { p_usuario: id, p_clave: clave }); err(error); },
+      async listar(tabla, q) { const { data, error } = await consulta(tabla, q); err(error); return data || []; },
+      async obtener(tabla, id) { const { data, error } = await sb.from(tabla).select('*').eq(pk(tabla), id).maybeSingle(); err(error); return data; },
+      async insertar(tabla, fila) { const { data, error } = await sb.from(tabla).insert(fila).select().single(); err(error); return data; },
+      async actualizar(tabla, id, cambios) {
+        const { data, error } = await sb.from(tabla).update({ ...cambios, motivo_cambio: cambios.motivo_cambio ?? null }).eq(pk(tabla), id).select().maybeSingle();
+        err(error);
+        if (!data) throw new Error('No tienes permiso para modificar este registro o ya no existe.');
+        if (yo && tabla === 'perfiles' && id === yo.id) yo = data;
+        return data;
+      },
+      async eliminar(tabla, id) { const { error } = await sb.from(tabla).delete().eq(pk(tabla), id); err(error); },
+      async ultimoCierre(producto, fecha, turnoOrden) {
+        const args = { p_producto: producto, p_fecha: fecha, p_turno_orden: turnoOrden };
+        const [r1, r2] = await Promise.all([sb.rpc('ultimo_cierre', args), sb.rpc('borradores_previos', args)]);
+        err(r1.error); err(r2.error);
+        const pendientes = r2.data || [];
+        const c = r1.data && r1.data[0] ? r1.data[0] : null;
+        if (!c) return pendientes.length ? { vacio: true, pendientes } : null;
+        return { ...c, pendientes };
+      },
+    };
+    return api;
+  }
+
+  S.reglas = { reglaArqueo, reglaEscritura, filtroLectura };
+  S.db = CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase ? crearSupabase() : crearLocal();
+})();
