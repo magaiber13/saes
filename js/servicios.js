@@ -17,6 +17,7 @@
     S.cat.productos = productos;
     S.cat.precios = Object.fromEntries(precios.map((p) => [p.grupo, p]));
     S.cat.estacion = est[0] || { nombre: 'Estación de servicio', turnos: ['Mañana', 'Tarde', 'Noche'], cuentas: [] };
+    C.setTolerancia(S.cat.estacion.tolerancia);
   };
   srv.producto = (id) => S.cat.productos.find((p) => p.id === id);
   srv.nombreProducto = (id) => (srv.producto(id) || {}).nombre || id;
@@ -137,9 +138,10 @@
   srv.conciliarFaltantes = (res, filas) => {
     const incluidas = (filas || []).filter((f) => !f.quitado && C.n(f.monto) > 0);
     const total = C.r2(incluidas.reduce((s, f) => s + C.n(f.monto), 0));
-    const restante = C.r2(res.diferenciaDeposito + total);
+    const menores = C.n(res.totalMenoresFaltante);
+    const restante = C.r2(res.diferenciaDeposito + total + menores);
     const cambiados = (filas || []).some((f) => f.origen === 'arqueo' && (f.quitado || Math.abs(C.n(f.monto) - C.n(f.calculado)) > 0.005));
-    return { total, restante, cambiados, estado: Math.abs(restante) < 0.005 ? 'cubre' : restante < 0 ? 'falta' : 'sobra' };
+    return { total, menores, restante, cambiados, estado: Math.abs(restante) < 0.005 ? 'cubre' : restante < 0 ? 'falta' : 'sobra' };
   };
 
   srv.crearDeposito = async (desde, hasta, arqueos, observacion, ajustes, motivoAjustes, filasFaltantes) => {

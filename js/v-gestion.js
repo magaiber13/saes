@@ -119,6 +119,7 @@
     return `<div class="concilia ${t[0]}">
       <div><span>Diferencia del depósito (efectivo para el banco − total a depositar)</span><b>${U.bs(res.diferenciaDeposito)}</b></div>
       <div><span>Faltantes registrados</span><b>${U.bs(conc.total)}</b></div>
+      ${conc.menores > 0.005 ? `<div><span>Faltantes menores dentro de la tolerancia (no se cobran al operador)</span><b>${U.bs(conc.menores)}</b></div>` : ''}
       <div class="fin"><span>${t[1]}</span><b>${U.bs(conc.restante)}</b></div>
       ${res.totalSobrantes > 0.005 ? `<p class="ayuda">Incluye sobrantes de arqueos por ${U.bs(res.totalSobrantes)} (${res.sobrantes.map((s) => U.esc(s.operador) + ' ' + U.bs(s.monto)).join(' · ')}).</p>` : ''}</div>`;
   }
@@ -210,7 +211,7 @@
     let res = base;
     // ---- faltantes por operador ----
     const ops = (await S.db.listar('perfiles', { orden: [['nombre', 'asc']] })).filter((p) => p.activo && p.rol === 'operador');
-    const auto = incluibles.filter((a) => C.n(a.diferencia) < -0.005).map((a) => ({ origen: 'arqueo', arqueo_id: a.id, operador_id: a.operador_id, operador: a.operador_nombre, fecha: a.fecha, detalle: `${a.turno} · ${NP(a.producto_id)}`, calculado: C.r2(-C.n(a.diferencia)) }));
+    const auto = incluibles.filter((a) => C.clasificar(a.diferencia) === 'faltante').map((a) => ({ origen: 'arqueo', arqueo_id: a.id, operador_id: a.operador_id, operador: a.operador_nombre, fecha: a.fecha, detalle: `${a.turno} · ${NP(a.producto_id)}`, calculado: C.r2(-C.n(a.diferencia)) }));
     const tbody = U.$('#falt-filas', zona);
     const filaAuto = (f, i) => `<tr data-falt="auto" data-i="${i}"><td><input type="checkbox" data-f="incluir" checked aria-label="Incluir"></td><td>${U.esc(f.operador)}</td><td>${U.fecha(f.fecha)} · ${U.esc(f.detalle)} <a href="#/arqueo/${f.arqueo_id}" target="_blank">ver</a></td><td class="num">${U.bs(f.calculado)}</td><td><input type="number" step="0.01" min="0" data-f="monto" value="${f.calculado.toFixed(2)}"></td><td></td></tr>`;
     const filaManual = () => `<tr data-falt="manual"><td><span class="etiqueta azul">a mano</span></td>
@@ -294,12 +295,14 @@
     const prom = (lista) => { const v = lista.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
     const tReg = prom(arqs.map((a) => U.minutos(a.inicio_registro, a.enviado_en)));
     const tRev = prom(revisados.map((a) => U.minutos(a.revision_inicio, a.revisado_en)));
-    const cuadrados = arqs.filter((a) => Math.abs(a.diferencia) < 0.005).length;
-    const falt = arqs.filter((a) => a.diferencia < -0.005), sobr = arqs.filter((a) => a.diferencia > 0.005);
+    const cl = (a) => C.clasificar(a.diferencia);
+    const cuadrados = arqs.filter((a) => ['cuadrado', 'tolerancia'].includes(cl(a))).length;
+    const menores = arqs.filter((a) => cl(a) === 'tolerancia');
+    const falt = arqs.filter((a) => cl(a) === 'faltante'), sobr = arqs.filter((a) => cl(a) === 'sobrante');
     const sum = (l, k) => C.r2(l.reduce((s, a) => s + C.n(a[k]), 0));
     const res = C.consolidar(arqs, S.cat.productos, S.cat.estacion.cuentas);
     const porOp = {};
-    arqs.forEach((a) => { const o = (porOp[a.operador_nombre] = porOp[a.operador_nombre] || { arqueos: 0, cuadrados: 0, esperado: 0, faltantes: 0, nFalt: 0, sobrantes: 0, tiempos: [] }); o.arqueos++; if (Math.abs(a.diferencia) < 0.005) o.cuadrados++; o.esperado += C.n(a.esperado); if (a.diferencia < -0.005) { o.faltantes -= C.n(a.diferencia); o.nFalt++; } if (a.diferencia > 0.005) o.sobrantes += C.n(a.diferencia); o.tiempos.push(U.minutos(a.inicio_registro, a.enviado_en)); });
+    arqs.forEach((a) => { const o = (porOp[a.operador_nombre] = porOp[a.operador_nombre] || { arqueos: 0, cuadrados: 0, esperado: 0, faltantes: 0, nFalt: 0, sobrantes: 0, tiempos: [] }); o.arqueos++; if (['cuadrado', 'tolerancia'].includes(cl(a))) o.cuadrados++; o.esperado += C.n(a.esperado); if (cl(a) === 'faltante') { o.faltantes -= C.n(a.diferencia); o.nFalt++; } if (a.diferencia > 0.005) o.sobrantes += C.n(a.diferencia); o.tiempos.push(U.minutos(a.inicio_registro, a.enviado_en)); });
     const porEstado = {}; arqs.forEach((a) => (porEstado[a.estado] = (porEstado[a.estado] || 0) + 1));
     const max = Math.max(1, ...res.dias.map((d) => Object.values(res.porDia[d]).reduce((s, t) => s + t.esperado, 0)));
     cont.innerHTML = `
@@ -307,7 +310,7 @@
       <form class="filtros tarjeta" id="f-rango"><label class="campo"><span>Desde</span><input type="date" name="desde" value="${desde}"></label><label class="campo"><span>Hasta</span><input type="date" name="hasta" value="${hasta}"></label><button class="primario">Ver</button><button type="button" id="exp">Exportar a Excel</button></form>
       <div class="kpis">
         <div class="kpi azul"><span>Arqueos enviados</span><b>${arqs.length}</b><small>${revisados.length} revisados</small></div>
-        <div class="kpi verde"><span>Arqueos cuadrados</span><b>${arqs.length ? Math.round((cuadrados / arqs.length) * 100) : 0}%</b><small>${cuadrados} de ${arqs.length}</small></div>
+        <div class="kpi verde"><span>Arqueos cuadrados</span><b>${arqs.length ? Math.round((cuadrados / arqs.length) * 100) : 0}%</b><small>${cuadrados} de ${arqs.length}${menores.length ? ` · ${menores.length} con diferencia menor (neto ${U.bs(sum(menores, 'diferencia'))})` : ''}</small></div>
         <div class="kpi rojo"><span>Faltantes</span><b>${U.bs(-sum(falt, 'diferencia'))}</b><small>${falt.length} arqueos</small></div>
         <div class="kpi gris"><span>Sobrantes</span><b>${U.bs(sum(sobr, 'diferencia'))}</b><small>${sobr.length} arqueos</small></div>
         <div class="kpi azul"><span>Tiempo medio de registro</span><b>${U.durTxt(tReg)}</b><small>desde abrir el formulario hasta enviar</small></div>
@@ -319,7 +322,7 @@
       <section class="tarjeta"><h2>Arqueos por estado</h2>${U.tabla([{ t: 'Estado', f: (x) => U.estado(x[0]) }, { t: 'Cantidad', num: 1, f: (x) => x[1] }], Object.entries(porEstado))}</section>`;
     U.$('#f-rango', cont).onsubmit = (e) => { e.preventDefault(); const d = U.leerFormulario(e.target); S.ir(`reportes?desde=${d.desde}&hasta=${d.hasta}`); };
     U.$('#exp', cont).onclick = () => U.exportarExcel(`SAES_reporte_${desde}_${hasta}.xlsx`, [
-      { nombre: 'Indicadores', filas: [['Indicador', 'Valor'], ['Desde', desde], ['Hasta', hasta], ['Arqueos enviados', arqs.length], ['Arqueos revisados', revisados.length], ['Arqueos cuadrados', cuadrados], ['% cuadrados', arqs.length ? C.r2((cuadrados / arqs.length) * 100) : 0], ['Arqueos con faltante', falt.length], ['Monto faltante', -sum(falt, 'diferencia')], ['Arqueos con sobrante', sobr.length], ['Monto sobrante', sum(sobr, 'diferencia')], ['Tiempo medio de registro (min)', tReg == null ? '' : C.r2(tReg)], ['Tiempo medio de revisión (min)', tRev == null ? '' : C.r2(tRev)]] },
+      { nombre: 'Indicadores', filas: [['Indicador', 'Valor'], ['Desde', desde], ['Hasta', hasta], ['Arqueos enviados', arqs.length], ['Arqueos revisados', revisados.length], ['Arqueos cuadrados (incluye diferencias menores)', cuadrados], ['Arqueos con diferencia menor', menores.length], ['Neto de diferencias menores', sum(menores, 'diferencia')], ['Tolerancia (Bs)', C.tolerancia()], ['% cuadrados', arqs.length ? C.r2((cuadrados / arqs.length) * 100) : 0], ['Arqueos con faltante', falt.length], ['Monto faltante', -sum(falt, 'diferencia')], ['Arqueos con sobrante', sobr.length], ['Monto sobrante', sum(sobr, 'diferencia')], ['Tiempo medio de registro (min)', tReg == null ? '' : C.r2(tReg)], ['Tiempo medio de revisión (min)', tRev == null ? '' : C.r2(tRev)]] },
       { nombre: 'Por producto', filas: [['Producto', 'Arqueos', 'Volumen', 'Venta nacional', 'Diferencial', 'Total', 'POS', 'Efectivo', 'Diferencia'], ...Object.entries(res.porGrupo).map(([g, t]) => [S.GRUPOS_DEPOSITO[g] || g, t.arqueos, t.volumen, t.ventaNacional, t.diferencial, t.esperado, t.pos, t.efectivo, t.diferencia])] },
       { nombre: 'Por operador', filas: [['Operador', 'Arqueos', 'Cuadrados', 'Ventas', 'Faltantes', 'N.º faltantes', 'Sobrantes', 'Tiempo medio registro (min)'], ...Object.entries(porOp).map(([op, o]) => [op, o.arqueos, o.cuadrados, C.r2(o.esperado), C.r2(o.faltantes), o.nFalt, C.r2(o.sobrantes), prom(o.tiempos) == null ? '' : C.r2(prom(o.tiempos))])] },
       { nombre: 'Detalle', filas: [['Fecha', 'Turno', 'Producto', 'Operador', 'Esperado', 'Efectivo', 'POS', 'Diferencia', 'Estado', 'Min. registro', 'Min. revisión'], ...arqs.map((a) => [a.fecha, a.turno, NP(a.producto_id), a.operador_nombre, C.n(a.esperado), C.n(a.efectivo), C.n(a.pos), C.n(a.diferencia), S.ESTADOS[a.estado].t, U.minutos(a.inicio_registro, a.enviado_en) == null ? '' : C.r2(U.minutos(a.inicio_registro, a.enviado_en)), U.minutos(a.revision_inicio, a.revisado_en) == null ? '' : C.r2(U.minutos(a.revision_inicio, a.revisado_en))])] },
@@ -415,6 +418,8 @@
         <div class="fila-campos"><label class="campo"><span>Nombre</span><input name="nombre" value="${U.esc(est.nombre)}" required></label><label class="campo"><span>Ciudad</span><input name="ciudad" value="${U.esc(est.ciudad || '')}"></label></div>
         <div class="fila-campos"><label class="campo"><span>Dirección</span><input name="direccion" value="${U.esc(est.direccion || '')}"></label><label class="campo"><span>Teléfono / WhatsApp</span><input name="telefono" value="${U.esc(est.telefono || '')}"></label><label class="campo"><span>Correo de contacto</span><input type="email" name="correo" value="${U.esc(est.correo || '')}"></label></div>
         <label class="campo"><span>Turnos (separados por coma, en orden)</span><input name="turnos" value="${U.esc((est.turnos || []).join(', '))}"></label>
+        <label class="campo"><span>Tolerancia de diferencia de caja (Bs, máximo 0,10)</span><input type="number" name="tolerancia" min="0" max="0.10" step="0.01" value="${C.tolerancia().toFixed(2)}"></label>
+        <p class="ayuda">Una diferencia de hasta este monto, faltante o sobrante, se muestra como «Cuadrado (diferencia menor)»: no genera faltante a cargo del operador ni pide justificación. Los sobrantes igual entran al depósito.</p>
         <h3>Cuentas bancarias para depósitos</h3>
         <div id="cuentas">${(est.cuentas || []).map((c, i) => `<div class="fila-campos cuenta-cfg" data-i="${i}">
           <label class="campo"><span>Nombre</span><input data-c="nombre" value="${U.esc(c.nombre)}"></label><label class="campo"><span>Número</span><input data-c="numero" value="${U.esc(c.numero)}"></label>
@@ -430,8 +435,10 @@
       const d = U.leerFormulario(e.target);
       const turnos = d.turnos.split(',').map((t) => t.trim()).filter(Boolean);
       if (!turnos.length) { U.toast('Indica al menos un turno.', 'error'); return; }
+      const tol = Number(String(d.tolerancia).replace(',', '.'));
+      if (!Number.isFinite(tol) || tol < 0 || tol > C.TOL_MAX + 1e-9) { U.toast('La tolerancia debe estar entre Bs 0,00 y Bs 0,10.', 'error'); return; }
       const cuentas = U.$$('.cuenta-cfg', cont).map((row) => { const c = { ...(est.cuentas[Number(row.dataset.i)] || {}) }; U.$$('[data-c]', row).forEach((el) => (c[el.dataset.c] = el.dataset.c === 'productos' ? el.value.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean) : el.value.trim())); return c; });
-      try { await S.db.actualizar('estacion', 1, { nombre: d.nombre.trim(), ciudad: d.ciudad.trim(), direccion: d.direccion.trim(), telefono: d.telefono.trim(), correo: d.correo.trim(), turnos, cuentas, motivo_cambio: 'Configuración de la estación' }); await S.srv.cargarCatalogos(); U.toast('Datos guardados.'); S.mostrar(); }
+      try { await S.db.actualizar('estacion', 1, { nombre: d.nombre.trim(), ciudad: d.ciudad.trim(), direccion: d.direccion.trim(), telefono: d.telefono.trim(), correo: d.correo.trim(), turnos, cuentas, tolerancia: Math.round(tol * 100) / 100, motivo_cambio: 'Configuración de la estación' }); await S.srv.cargarCatalogos(); U.toast('Datos guardados.'); S.mostrar(); }
       catch (err) { U.toast(err.message, 'error'); }
     };
     cont.addEventListener('change', async (e) => {

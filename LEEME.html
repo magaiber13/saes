@@ -91,6 +91,7 @@
   </table>
   <p><b>Estados del arqueo:</b> Borrador → Enviado → En revisión → Aprobado o Con faltante pendiente → Incluido en depósito. Aprobado y con faltante quedan bloqueados.</p>
   <p><b>Cálculos:</b> son los mismos de los prototipos Operador V13 y Supervisor V9 (lecturas, vales, calibración, precio internacional, precio referencial del diésel, redondeo a 0,10 Bs hacia arriba, GLP por garrafas con control de stock y facturas). Las pruebas están en <code>pruebas/pruebas-calculos.js</code> (se ejecutan con <code>node pruebas/pruebas-calculos.js</code>).</p>
+  <p><b>Tolerancia de diferencia de caja:</b> como el total a cobrar se redondea a 0,10 Bs, la diferencia más pequeña posible es de Bs 0,10. Una diferencia de hasta la tolerancia (por defecto y como máximo Bs 0,10), faltante o sobrante, se muestra como “Cuadrado (diferencia menor)”: no genera faltante a cargo del operador ni pide justificación, el supervisor puede aprobar el arqueo y la diferencia queda visible en el arqueo, en la revisión, en los reportes y en el depósito. Los sobrantes dentro de la tolerancia igual entran al depósito, y los faltantes dentro de la tolerancia los asume la estación. El administrador cambia el monto en <b>Configuración</b> (entre 0,00 y 0,10).</p>
   <p><b>Tiempos:</b> el sistema mide solo el tiempo de registro (desde que el operador abre el formulario hasta que envía) y el de revisión (desde “Iniciar revisión” hasta aprobar). Aparecen en Reportes y sirven como datos reales para el documento de grado.</p>
 </section>
 
@@ -108,7 +109,21 @@
 </section>
 
 <section>
-  <h2>7. Archivos</h2>
+  <h2>7. Actualizar un sistema que ya está en línea</h2>
+  <p>Si el sistema ya funciona con Supabase y GitHub Pages, <b>no vuelvas a ejecutar <code>esquema.sql</code></b> (las tablas ya existen). Cada cambio de la base de datos viene en un archivo de migración aparte, en la carpeta <code>supabase</code>:</p>
+  <ol>
+    <li>Abre Supabase → <b>SQL Editor</b> → <b>New query</b>, pega todo el archivo de migración y presiona <b>Run</b>. Debe decir “Success”.</li>
+    <li>Después sube a GitHub los archivos cambiados. <b>Nunca subas un <code>js/config.js</code> vacío</b>: el tuyo tiene la dirección y la clave de tu proyecto.</li>
+    <li>Abre la página y presiona <b>Ctrl + F5</b> para cargar la versión nueva.</li>
+  </ol>
+  <table>
+    <tr><th>Migración</th><th>Qué hace</th></tr>
+    <tr><td><code>migracion_2026-11-30_tolerancia.sql</code></td><td>Agrega la tolerancia de diferencia de caja (máximo Bs 0,10) y actualiza la regla de aprobación del arqueo.</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>8. Archivos</h2>
   <table>
     <tr><td><code>index.html</code></td><td>Página principal del sistema.</td></tr>
     <tr><td><code>js/config.js</code></td><td>Conexión con Supabase (vacía = modo demostración).</td></tr>
@@ -118,6 +133,7 @@
     <tr><td><code>js/formulario.js</code></td><td>Formulario del arqueo (lecturas, GLP, POS, efectivo, verificador Serie B).</td></tr>
     <tr><td><code>js/app.js</code>, <code>js/v-arqueos.js</code>, <code>js/v-gestion.js</code></td><td>Pantallas.</td></tr>
     <tr><td><code>supabase/esquema.sql</code></td><td>Tablas, reglas de seguridad (RLS), estados, auditoría y datos iniciales.</td></tr>
+    <tr><td><code>supabase/migracion_*.sql</code></td><td>Cambios de la base de datos para un sistema que ya está en línea (ver punto 7).</td></tr>
     <tr><td><code>js/vendor/</code></td><td>Librerías incluidas: Supabase JS 2.45.4 y SheetJS 0.18.5 (Excel).</td></tr>
   </table>
 </section>

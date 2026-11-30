@@ -135,7 +135,7 @@ dl.datos dt { color: var(--suave); font-weight: 600; font-size: .88rem; } dl.dat
 .resultado-arqueo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
 .resultado-arqueo > div { background: #f5f7fb; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; }
 .resultado-arqueo span { font-size: .8rem; color: var(--suave); font-weight: 600; } .resultado-arqueo b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
-.resultado-arqueo.cuadrado .res-dif { background: #dcfce7; } .resultado-arqueo.sobrante .res-dif { background: #dbeafe; } .resultado-arqueo.faltante .res-dif { background: #fee2e2; }
+.resultado-arqueo.cuadrado .res-dif, .resultado-arqueo.tolerancia .res-dif { background: #dcfce7; } .resultado-arqueo.sobrante .res-dif { background: #dbeafe; } .resultado-arqueo.faltante .res-dif { background: #fee2e2; }
 .resultado-arqueo.faltante .res-dif b { color: var(--rojo); }
 .lista-pos { display: grid; gap: 4px; }
 .pos-item { display: flex; gap: 10px; align-items: center; padding: 4px 8px; background: #fff; border-radius: 8px; border: 1px solid #edf0f5; }
@@ -166,7 +166,7 @@ dialog.dialogo.bcb-panel { width: min(620px, calc(100% - 24px)); padding: 18px 2
 .resumen-flotante { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; gap: 14px; align-items: center; background: var(--marino); color: #fff; padding: 8px 10px 8px 16px; border-radius: 14px; box-shadow: 0 8px 24px rgba(13, 42, 79, .3); width: min(640px, calc(100% - 24px)); }
 .resumen-flotante > div { display: flex; flex-direction: column; line-height: 1.15; flex: 1; }
 .resumen-flotante span { font-size: .72rem; opacity: .75; } .resumen-flotante b { font-variant-numeric: tabular-nums; }
-.resumen-flotante.faltante b#fl-dif { color: #fca5a5; } .resumen-flotante.cuadrado b#fl-dif { color: #86efac; }
+.resumen-flotante.faltante b#fl-dif { color: #fca5a5; } .resumen-flotante.cuadrado b#fl-dif, .resumen-flotante.tolerancia b#fl-dif { color: #86efac; }
 .revision { border: 2px solid var(--amarillo); }
 
 /* Depósitos y reportes */

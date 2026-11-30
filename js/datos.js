@@ -57,8 +57,8 @@
     if (esGestor(r)) {
       if (antes.estado === 'enviado' && nueva.estado === 'en_revision') { nueva.revisor_id = yo.id; nueva.revision_inicio = nueva.revision_inicio || ahora(); return; }
       if (antes.estado === 'en_revision' && ['en_revision', 'enviado', 'aprobado', 'faltante_pendiente'].includes(nueva.estado)) {
-        if (nueva.estado === 'aprobado' && nueva.diferencia < -0.005) throw new Error('No se puede aprobar un arqueo con faltante. Regularice o registre el faltante pendiente.');
-        if (nueva.estado === 'faltante_pendiente' && nueva.diferencia >= -0.005) throw new Error('El arqueo no tiene faltante');
+        if (nueva.estado === 'aprobado' && S.calc.clasificar(nueva.diferencia) === 'faltante') throw new Error('No se puede aprobar un arqueo con faltante. Regularice o registre el faltante pendiente.');
+        if (nueva.estado === 'faltante_pendiente' && S.calc.clasificar(nueva.diferencia) !== 'faltante') throw new Error('El arqueo no tiene faltante fuera de la tolerancia');
         if (['aprobado', 'faltante_pendiente'].includes(nueva.estado)) { nueva.resultado = nueva.estado; nueva.revisado_en = ahora(); }
         return;
       }

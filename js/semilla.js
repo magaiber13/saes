@@ -5,6 +5,7 @@
   const ESTACION = {
     id: 1, nombre: 'Estación de Servicio Mariscal Sucre', ciudad: 'Puerto Suárez', direccion: '', telefono: '', correo: '',
     turnos: ['Mañana', 'Tarde', 'Noche'],
+    tolerancia: 0.10,
     cuentas: [
       { clave: 'liquidos', nombre: 'CTA. ESP. LIQUIDOS DCSC', numero: '1-14353887', tipo: 'nacional', productos: ['diesel', 'gasolina', 'glp'] },
       { clave: 'gnv', nombre: 'CTA. ESP. GNV', numero: '1-14353936', tipo: 'nacional', productos: ['gnv'] },

@@ -82,7 +82,7 @@
         prod, precios, datos, modo: 'operador',
         alCambiar: (r) => {
           $('#fl-esp').textContent = U.bs(r.esperado); $('#fl-rec').textContent = U.bs(r.recibido);
-          $('#fl-dif-t').textContent = r.resultado === 'cuadrado' ? 'Cuadrado' : r.resultado === 'sobrante' ? 'Sobrante' : 'Faltante';
+          $('#fl-dif-t').textContent = C.textoResultado(r.resultado);
           $('#fl-dif').textContent = U.bs(Math.abs(r.diferencia));
           $('#flotante').className = 'resumen-flotante ' + r.resultado;
           if (form) { S.hayCambios = true; guardarLocal(); }
@@ -143,7 +143,7 @@
         const r = form.calcular();
         const errores = C.validar(prod, datos, r, precios);
         if (errores.length) { $('#errores').innerHTML = '<b>No se puede enviar todavía:</b><ul>' + errores.map((x) => `<li>${U.esc(x)}</li>`).join('') + '</ul>'; $('#errores').hidden = false; $('#errores').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-        const res = r.resultado === 'cuadrado' ? 'El arqueo está cuadrado.' : r.resultado === 'sobrante' ? `Hay un sobrante de ${U.bs(r.diferencia)}.` : `Hay un faltante de ${U.bs(-r.diferencia)}.`;
+        const res = r.resultado === 'cuadrado' ? 'El arqueo está cuadrado.' : r.resultado === 'tolerancia' ? `El arqueo está cuadrado, con una diferencia menor de ${U.bs(Math.abs(r.diferencia))} (dentro de la tolerancia).` : r.resultado === 'sobrante' ? `Hay un sobrante de ${U.bs(r.diferencia)}.` : `Hay un faltante de ${U.bs(-r.diferencia)}.`;
         const fuerte = !arq && $('#aviso-cierre').dataset.fuerte;
         if (!(await U.confirmar('Enviar arqueo', `${U.esc(prod.nombre)} · ${U.fecha(m.fecha)} · ${U.esc(m.turno)}<br>Esperado ${U.bs(r.esperado)} · Recibido ${U.bs(r.recibido)}<br><b>${res}</b>${fuerte ? '<br><br><span class="dif menos">⚠️ El turno anterior todavía no envió su arqueo: tus lecturas iniciales pueden estar mal. El supervisor verá esta advertencia.</span>' : ''}`, fuerte ? 'Enviar de todos modos' : 'Enviar'))) return;
       }
@@ -278,7 +278,7 @@
         const el = U.$('#rev-res', zona);
         if (!el) return;
         el.className = 'resultado-arqueo ' + r.resultado;
-        el.innerHTML = `<div><span>Esperado</span><b>${U.bs(r.esperado)}</b></div><div><span>Recibido</span><b>${U.bs(r.recibido)}</b></div><div class="res-dif"><span>${r.resultado === 'cuadrado' ? 'Cuadrado' : r.resultado === 'sobrante' ? 'Sobrante' : 'Faltante'}</span><b>${U.bs(Math.abs(r.diferencia))}</b></div>`;
+        el.innerHTML = `<div><span>Esperado</span><b>${U.bs(r.esperado)}</b></div><div><span>Recibido</span><b>${U.bs(r.recibido)}</b></div><div class="res-dif"><span>${C.textoResultado(r.resultado)}</span><b>${U.bs(Math.abs(r.diferencia))}</b></div>`;
         const ap = U.$('#rev-aprobar', zona), fa = U.$('#rev-faltante', zona);
         if (ap) { ap.disabled = r.resultado === 'faltante'; ap.title = r.resultado === 'faltante' ? 'Con faltante no se puede aprobar: regulariza o registra el faltante pendiente.' : ''; }
         if (fa) fa.disabled = r.resultado !== 'faltante';

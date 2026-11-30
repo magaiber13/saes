@@ -6,6 +6,27 @@
   const S = (raiz.SAES = raiz.SAES || {});
 
   S.DENOMS = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
+
+  /* Tolerancia de diferencia de caja (Bs). Una diferencia de hasta este monto, faltante o
+     sobrante, se considera "cuadrado (diferencia menor)": no genera faltante a cargo del
+     operador ni exige justificación, pero queda visible. Máximo Bs 0,10. */
+  const TOL_MAX = 0.10;
+  let TOL = TOL_MAX;
+  function setTolerancia(v) {
+    const x = Number(v);
+    TOL = v === null || v === undefined || v === '' || !Number.isFinite(x) ? TOL_MAX : Math.min(TOL_MAX, Math.max(0, Math.round(x * 100) / 100));
+    return TOL;
+  }
+  const tolerancia = () => TOL;
+  /* cuadrado | tolerancia | sobrante | faltante */
+  function clasificar(dif) {
+    const v = Number(dif) || 0, a = Math.abs(v);
+    if (a < 0.005) return 'cuadrado';
+    if (a <= TOL + 0.005) return 'tolerancia';
+    return v > 0 ? 'sobrante' : 'faltante';
+  }
+  const TEXTO_RES = { cuadrado: 'Cuadrado', tolerancia: 'Cuadrado (diferencia menor)', sobrante: 'Sobrante', faltante: 'Faltante' };
+  const textoResultado = (res) => TEXTO_RES[res] || res;
   S.ordenTurno = (t) => ({ 'mañana': 0, tarde: 1, noche: 2 })[String(t || '').toLowerCase()] ?? 9;
   S.ESTADOS = {
     borrador: { t: 'Borrador', c: 'gris' },
@@ -112,7 +133,7 @@
     r.pos = r2(Math.max(0, n(d.pos)));
     r.recibido = r2(r.efectivo + r.pos);
     r.diferencia = r2(r.recibido - r.esperado);
-    r.resultado = Math.abs(r.diferencia) < 0.005 ? 'cuadrado' : r.diferencia > 0 ? 'sobrante' : 'faltante';
+    r.resultado = clasificar(r.diferencia);
     return r;
   }
 
@@ -168,7 +189,7 @@
     const ajV = ajustes.venta || {}, ajD = ajustes.diferencial || {}, ajC = ajustes.cortes || null;
     const prodPorId = Object.fromEntries(productos.map((p) => [p.id, p]));
     const vacioGrupo = () => ({ arqueos: 0, volumen: 0, ventaNacional: 0, diferencial: 0, esperado: 0, pos: 0, efectivo: 0, diferencia: 0 });
-    const porGrupo = {}, porDia = {}, denoms = {}, faltantes = {}, sobrantes = {};
+    const porGrupo = {}, porDia = {}, denoms = {}, faltantes = {}, sobrantes = {}, menores = [];
     S.DENOMS.forEach((d) => (denoms[d] = 0));
     arqueos.forEach((a) => {
       const p = prodPorId[a.producto_id] || {};
@@ -186,7 +207,9 @@
       });
       const cortes = (a.datos && a.datos.cortes) || {};
       S.DENOMS.forEach((d) => (denoms[d] += Math.max(0, Math.trunc(n(cortes[d])))));
-      if (n(a.diferencia) < -0.005) {
+      const cl = clasificar(a.diferencia);
+      if (cl === 'tolerancia') menores.push({ operador: a.operador_nombre, fecha: a.fecha, turno: a.turno, producto: p.nombre || a.producto_id, monto: r2(n(a.diferencia)) });
+      if (cl === 'faltante') {
         const f = (faltantes[a.operador_nombre] = faltantes[a.operador_nombre] || { operador: a.operador_nombre, monto: 0, detalle: [] });
         f.monto = r2(f.monto - n(a.diferencia));
         f.detalle.push({ fecha: a.fecha, turno: a.turno, producto: p.nombre || a.producto_id, monto: r2(-n(a.diferencia)) });
@@ -235,6 +258,10 @@
       totalFaltantes: r2(Object.values(faltantes).reduce((s, f) => s + f.monto, 0)),
       sobrantes: Object.entries(sobrantes).map(([operador, monto]) => ({ operador, monto })),
       totalSobrantes: r2(Object.values(sobrantes).reduce((s, v) => s + v, 0)),
+      menores,
+      // Faltantes menores (dentro de la tolerancia): no se cobran al operador, la estación los asume
+      totalMenoresFaltante: r2(-menores.filter((m) => m.monto < 0).reduce((s, m) => s + m.monto, 0)),
+      tolerancia: TOL,
       cuentas: cuentasOut,
       totales: { volumen: total('volumen'), ventaNacional: total('ventaNacional'), diferencial: total('diferencial'), esperado: total('esperado'), pos: total('pos'), efectivo, diferencia: total('diferencia') },
       totalDepositar,
@@ -245,6 +272,6 @@
     };
   }
 
-  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar };
+  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);

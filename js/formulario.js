@@ -245,7 +245,7 @@
       S.DENOMS.forEach((dn) => { const el = $(`[data-r="c-${dn}"]`); const q = Math.max(0, Math.trunc(C.n(d.cortes[dn]))); el.textContent = U.bs(q * dn); el.classList.toggle('con-valor', q > 0); });
       set('efectivo', U.bs(r.efectivo));
       set('recibido', U.bs(r.recibido));
-      set('res-texto', r.resultado === 'cuadrado' ? 'Arqueo cuadrado' : r.resultado === 'sobrante' ? 'Sobrante' : 'Faltante');
+      set('res-texto', r.resultado === 'cuadrado' ? 'Arqueo cuadrado' : r.resultado === 'tolerancia' ? 'Cuadrado (diferencia menor)' : r.resultado === 'sobrante' ? 'Sobrante' : 'Faltante');
       set('diferencia', U.bs(Math.abs(r.diferencia)));
       $('[data-r="resultado-caja"]').className = 'resultado-arqueo ' + r.resultado;
       $('[data-r="aviso-faltante"]').hidden = !(r.resultado === 'faltante' && !String(d.justificacion || '').trim());

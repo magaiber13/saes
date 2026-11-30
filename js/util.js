@@ -104,6 +104,7 @@
   U.difTxt = (d) => {
     const v = Number(d || 0);
     if (Math.abs(v) < 0.005) return `<span class="dif cero">Cuadrado</span>`;
+    if (S.calc && S.calc.clasificar(v) === 'tolerancia') return `<span class="dif cero" title="Diferencia dentro de la tolerancia">Cuadrado <small>(${v > 0 ? '+' : '−'}${U.bs(Math.abs(v))})</small></span>`;
     return v > 0 ? `<span class="dif mas">Sobrante ${U.bs(v)}</span>` : `<span class="dif menos">Faltante ${U.bs(-v)}</span>`;
   };
 
