@@ -9,11 +9,14 @@
   S.cat = { productos: [], precios: {}, estacion: null };
 
   srv.cargarCatalogos = async () => {
-    const [productos, precios, est] = await Promise.all([
+    const [productos, precios, est, hist] = await Promise.all([
       db().listar('productos', { orden: [['orden', 'asc']] }),
       db().listar('precios'),
       db().listar('estacion'),
+      // Si la migración 2026-12-07 aún no se ejecutó, el historial no existe: se sigue con el precio actual
+      db().listar('precios_historial', { orden: [['vigente_desde', 'asc']] }).catch(() => []),
     ]);
+    S.cat.preciosHist = hist;
     S.cat.productos = productos;
     S.cat.precios = Object.fromEntries(precios.map((p) => [p.grupo, p]));
     S.cat.estacion = est[0] || { nombre: 'Estación de servicio', turnos: ['Mañana', 'Tarde', 'Noche'], cuentas: [] };
@@ -188,4 +191,116 @@
     }
     return db().actualizar('depositos', dep.id, { estado: 'anulado', motivo_cambio: 'Depósito anulado: ' + motivo });
   };
+
+  // ===================== Precios por fecha =====================
+  // Precio de un grupo de precio (ge, diesel, gnv, glp) vigente en una fecha; si no hay historial, el actual
+  srv.precioEn = (grupoPrecio, fecha) => {
+    const h = C.precioEnFecha(S.cat.preciosHist, grupoPrecio, fecha);
+    const p = h || S.cat.precios[grupoPrecio] || {};
+    return { nac: C.n(p.nac), intl: p.intl == null ? null : C.n(p.intl), ref: p.ref == null ? null : C.n(p.ref), desde: h ? h.vigente_desde : null };
+  };
+  srv.agregarPrecioHistorial = async ({ grupo, nac, intl, ref, vigente_desde, motivo }) => {
+    if (!vigente_desde) throw new Error('Indica desde qué fecha rige el precio.');
+    if (vigente_desde > U.hoy()) throw new Error('Para un precio futuro, cámbialo en la tabla de arriba el día que empiece a regir.');
+    if (!(C.n(nac) > 0)) throw new Error('El precio nacional debe ser mayor que cero.');
+    const fila = { estacion_id: 1, grupo, nac: C.r2(C.n(nac)), intl: intl === '' || intl == null ? null : C.r2(C.n(intl)), ref: ref === '' || ref == null ? null : C.r2(C.n(ref)), vigente_desde, registrado_por: yo().nombre, motivo_cambio: motivo };
+    const r = await db().upsert('precios_historial', [fila], ['estacion_id', 'grupo', 'vigente_desde']);
+    await srv.cargarCatalogos();
+    return r;
+  };
+
+  // ===================== Cierre diario (Arq. General D. + P. Financiera) =====================
+  const liquidosCierre = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && p.activo);
+  // Precio por grupo de depósito (gasolina, diesel, gnv) para una fecha
+  srv.preciosCierre = (fecha) => {
+    const out = {};
+    liquidosCierre().forEach((p) => { if (!out[p.grupo_deposito]) out[p.grupo_deposito] = srv.precioEn(p.grupo_precio, fecha); });
+    return out;
+  };
+
+  // Junta todo lo que necesita la pantalla del cierre de una fecha
+  srv.cargarCierre = async (fecha) => {
+    const [existentes, arqueosDia, anteriores, ventas] = await Promise.all([
+      db().listar('cierres_diarios', { eq: { fecha } }),
+      db().listar('arqueos', { eq: { fecha }, orden: [['turno_orden', 'asc'], ['enviado_en', 'asc']] }),
+      db().listar('cierres_diarios', { hasta: { fecha: U.sumarDias(fecha, -1) }, orden: [['fecha', 'desc']], limite: 1 }),
+      db().listar('ventas_facturadas', { eq: { fecha } }),
+    ]);
+    const cierre = existentes[0] || null;
+    const arqueos = arqueosDia.filter((a) => a.estado !== 'borrador');
+    const pendientes = arqueosDia.filter((a) => ['borrador', 'enviado', 'en_revision'].includes(a.estado));
+    const anterior = anteriores[0] || null;
+    const facturado = {};
+    ventas.forEach((v) => (facturado[v.grupo] = C.n(v.importe)));
+    const datos = cierre ? U.copia(cierre.datos) : srv.datosInicialesCierre(fecha, arqueos, anterior);
+    // productos o mangueras nuevos desde que se guardó el cierre
+    if (cierre) srv.datosInicialesCierre(fecha, arqueos, anterior).mangueras.forEach((m) => { if (!datos.mangueras.some((x) => x.producto_id === m.producto_id && x.disp === m.disp && x.lado === m.lado)) datos.mangueras.push(m); });
+    return { fecha, cierre, datos, arqueos, pendientes, anterior, facturado, ventas };
+  };
+
+  srv.datosInicialesCierre = (fecha, arqueos, anterior) => {
+    const ayer = U.sumarDias(fecha, -1);
+    const mangueras = [];
+    liquidosCierre().forEach((p) => (p.dispensadores || []).forEach((d) => d.mangueras.forEach((lado) => {
+      const deProd = arqueos.filter((a) => a.producto_id === p.id);
+      const lect = (a) => ((a.datos && a.datos.mangueras) || []).find((x) => x.disp === d.id && x.lado === lado);
+      const prev = anterior && ((anterior.datos && anterior.datos.mangueras) || []).find((x) => x.producto_id === p.id && x.disp === d.id && x.lado === lado);
+      const primero = deProd.find((a) => lect(a) && lect(a).ini !== '');
+      const ultimo = deProd.slice().reverse().find((a) => lect(a) && lect(a).fin !== '');
+      let ini = '', origenIni = 'Escribe la lectura de las 0:00 del día anterior.';
+      if (prev && prev.fin !== '' && prev.fin != null) { ini = prev.fin; origenIni = anterior.fecha === ayer ? 'Final del cierre de ayer.' : `Final del cierre del ${U.fecha(anterior.fecha)}.`; }
+      else if (primero) { ini = lect(primero).ini; origenIni = `Inicial del turno ${primero.turno} (${primero.operador_nombre}).`; }
+      let fin = '', origenFin = 'Sin arqueos de este día: escribe la lectura de las 0:00.';
+      if (ultimo) { fin = lect(ultimo).fin; origenFin = `Final del turno ${ultimo.turno}: corrígela con la lectura de las 0:00.`; }
+      mangueras.push({ producto_id: p.id, disp: d.id, lado, ini: ini === null ? '' : String(ini), fin: fin === null ? '' : String(fin), origenIni, origenFin });
+    })));
+    const salidas = {};
+    const r = C.calcularCierre({ productos: liquidosCierre(), mangueras, precios: srv.preciosCierre(fecha), arqueos });
+    r.grupos.forEach((g) => {
+      const sug = r.porGrupo[g].sugerido;
+      salidas[g] = { calibracion: sug.calibracion, muestras: sug.muestras, consumo: sug.consumo, post_pago: 0, anticipado: 0, instructivo: 0 };
+    });
+    return { mangueras, salidas, boletas: {} };
+  };
+
+  srv.calcularCierre = (fecha, datos, arqueos, facturado) =>
+    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado });
+
+  // Guarda el cierre (borrador o cerrado). cerrar: true cierra el día; estado 'borrador' con motivo lo reabre.
+  srv.guardarCierre = async ({ fecha, cierre, datos, arqueos, facturado, observacion, estado, motivo }) => {
+    // Día ya cerrado: solo cambian las boletas de depósito y la observación (el cálculo queda como se cerró)
+    if (cierre && cierre.estado === 'cerrado' && estado === 'cerrado') {
+      return db().actualizar('cierres_diarios', cierre.id, { datos: { ...cierre.datos, boletas: U.copia(datos.boletas || {}) }, observacion: observacion || null, motivo_cambio: motivo });
+    }
+    const calc = srv.calcularCierre(fecha, datos, arqueos, facturado);
+    const val = C.validarCierre(calc);
+    if (estado === 'cerrado' && val.errores.length) { const e = new Error(val.errores.join('\n')); e.lista = val.errores; throw e; }
+    const limpio = U.copia(datos);
+    limpio.precios = srv.preciosCierre(fecha);
+    const fila = {
+      fecha, estado, datos: limpio, calculo: { porGrupo: calc.porGrupo, totales: calc.totales, mangueras: calc.mangueras, avisos: val.avisos },
+      deposito_total: calc.totales.deposito, observacion: observacion || null,
+      ...(estado === 'cerrado' && (!cierre || cierre.estado !== 'cerrado') ? { cerrado_por_nombre: yo().nombre, cerrado_en: ahora() } : {}),
+      motivo_cambio: motivo,
+    };
+    if (cierre) return db().actualizar('cierres_diarios', cierre.id, fila);
+    return db().insertar('cierres_diarios', { ...fila, estacion_id: 1, creado_por_nombre: yo().nombre });
+  };
+
+  // ===================== Libro de ventas (Excel descargado de Hydra) =====================
+  srv.leerLibroVentas = async (archivo) => {
+    if (!window.XLSX) throw new Error('No se encontró la librería de Excel.');
+    const wb = XLSX.read(await archivo.arrayBuffer(), { type: 'array', cellDates: true });
+    const hoja = wb.Sheets[wb.SheetNames[0]];
+    const filas = XLSX.utils.sheet_to_json(hoja, { header: 1, raw: true, defval: null });
+    const enc = (filas[0] || []).map((x) => String(x || '').toUpperCase());
+    if (!/FECHA/.test(enc[2] || '') || !/IMPORTE/.test(enc[8] || '') || !/PRODUCTO/.test(enc[16] || '') || !/ESTADO/.test(enc[18] || ''))
+      throw new Error('El archivo no tiene el formato del libro de ventas de Hydra (columnas C FECHA DE LA FACTURA, I IMPORTE TOTAL, Q TIPO DE PRODUCTO, S ESTADO).');
+    return C.resumirLibroVentas(filas.slice(1));
+  };
+  srv.guardarLibroVentas = async (resumen, nombreArchivo) => {
+    const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
+    return db().upsert('ventas_facturadas', filas, ['estacion_id', 'fecha', 'grupo']);
+  };
 })();
+

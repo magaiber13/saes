@@ -185,7 +185,7 @@
     return `${U.tabla([{ t: 'Dispensador' , k: 'disp' }, { t: 'Manguera', k: 'lado' }, { t: 'Inicial', num: 1, f: (m) => U.num(m.ini, 3) }, { t: 'Final', num: 1, f: (m) => U.num(m.fin, 3) }, { t: prod.unidad, num: 1, f: (m) => U.num(C.r3(C.n(m.fin) - C.n(m.ini)), 3) }], d.mangueras || [])}
       <dl class="datos col2">
         <dt>Total despachado</dt><dd>${U.num(r.totalUnidades, 3)} ${U.esc(prod.unidad)}</dd>
-        <dt>Vales / consumo propio / calibración</dt><dd>${U.num(r.vales, 3)} / ${U.num(r.consumo || 0, 3)} / ${U.num(r.calibracion, 3)}</dd>
+        <dt>Vales / consumo propio / calibración / muestras ANH</dt><dd>${U.num(r.vales, 3)} / ${U.num(r.consumo || 0, 3)} / ${U.num(r.calibracion, 3)} / ${U.num(r.muestras || 0, 3)}</dd>
         <dt>Volumen neto</dt><dd><b>${U.num(r.neto, 3)} ${U.esc(prod.unidad)}</b></dd>
         <dt>A precio internacional</dt><dd>${U.num(r.intl, 3)}${prod.referencial ? ` · referencial ${U.num(r.refLitros, 3)}` : ''}</dd>
         <dt>Monto nacional</dt><dd>${U.bs(r.montoNac)}</dd><dt>Diferencial</dt><dd>${U.bs(r.diferencial)}</dd>

@@ -103,5 +103,57 @@ C.setTolerancia(0);
 verdad('Con tolerancia 0, Bs 0,10 menos es faltante', C.clasificar(-0.10) === 'faltante');
 C.setTolerancia(0.10);
 
+// Caso 8: muestras de la ANH (no se cobran, como la calibración)
+const dm = { ...d1, muestras: '2' };
+const rm = C.calcular(ge1, dm, pGE);
+igual('Muestras ANH se restan del volumen neto', rm.neto, 328.5);
+verdad('Muestras ANH cuentan en el límite de salidas', C.validar(ge1, { ...d1, vales: '300', muestras: '60' }, C.calcular(ge1, { ...d1, vales: '300', muestras: '60' }, pGE), pGE).some((e) => /muestras/.test(e)));
+
+// Caso 9: cierre diario con el ejemplo real de P. Financiera DO (03/11/2026)
+const prodsC = [{ id: 'diesel', tipo: 'liquido', grupo_deposito: 'diesel' }, { id: 'ge1', tipo: 'liquido', grupo_deposito: 'gasolina' }, { id: 'ge2', tipo: 'liquido', grupo_deposito: 'gasolina' }, { id: 'glp', tipo: 'glp', grupo_deposito: 'glp' }];
+const cie = C.calcularCierre({
+  productos: prodsC,
+  mangueras: [{ producto_id: 'diesel', disp: 'D1', lado: 'A', ini: '1000', fin: '5998.222' }, { producto_id: 'ge1', disp: 'GE1', lado: 'A', ini: '100', fin: '1100' }, { producto_id: 'ge2', disp: 'GE2', lado: 'A', ini: '50', fin: '150' }],
+  salidas: { gasolina: { calibracion: '10', muestras: '1', consumo: '5', post_pago: '20', anticipado: '4', instructivo: '0' } },
+  precios: { diesel: { nac: 17.95, intl: 17.95, ref: 17.95 }, gasolina: { nac: 6.96, intl: 8.68 } },
+  arqueos: [{ producto_id: 'ge1', pos: 100, calculo: { intl: 50 } }, { producto_id: 'ge2', pos: 20.5, calculo: { intl: 0 } }],
+  facturado: { diesel: 89718.1, gasolina: 7546.4 },
+});
+const cd = cie.porGrupo.diesel, cg = cie.porGrupo.gasolina;
+igual('Cierre DO: volumen total', cd.total, 4998.222);
+igual('Cierre DO: monto L (como P. Financiera)', cd.monto, 89718.08);
+igual('Cierre DO: depósito M = ROUNDUP(L,1)', cd.deposito, 89718.1);
+igual('Cierre DO: redondeo S = M − L', cd.redondeo, 0.02);
+igual('Cierre DO: cuadra con el libro de ventas', cd.difIva, 0);
+igual('Cierre GE: suma GE1 + GE2', cg.total, 1100);
+igual('Cierre GE: vendido K', cg.vendido, 1060);
+igual('Cierre GE: monto L', cg.monto, 7377.6);
+igual('Cierre GE: depósito M', cg.deposito, 7377.6);
+igual('Cierre GE: diferencial internacional', cg.diferencial, 86);
+igual('Cierre GE: POS del día', cg.pos, 120.5);
+igual('Cierre GE: efectivo a depositar', cg.efectivo, 7257.1);
+igual('Cierre GE: diferencia con el libro de ventas', cg.difIva, 82.8);
+verdad('Cierre: GLP no entra en P. Financiera', !cie.porGrupo.glp);
+const vc = C.validarCierre(cie);
+verdad('Cierre: sin errores con lecturas completas', vc.errores.length === 0);
+verdad('Cierre: avisa la diferencia con el libro de ventas', vc.avisos.length === 1 && /82,80/.test(vc.avisos[0]));
+const cie2 = C.calcularCierre({ productos: prodsC, mangueras: [{ producto_id: 'diesel', disp: 'D1', lado: 'A', ini: '1000', fin: '' }], precios: { diesel: { nac: 17.95 } } });
+verdad('Cierre: lecturas incompletas impiden cerrar', C.validarCierre(cie2).errores.length > 0);
+verdad('Cierre: sin libro de ventas solo avisa', C.validarCierre(cie2).avisos.some((a) => /libro de ventas/.test(a)));
+
+// Caso 10: precio vigente por fecha (como LOOKUP de la hoja PRECIOS)
+const hist = [{ grupo: 'ge', nac: 3.74, vigente_desde: '2000-01-01' }, { grupo: 'ge', nac: 6.96, vigente_desde: '2026-06-01' }, { grupo: 'diesel', nac: 3.72, vigente_desde: '2000-01-01' }];
+igual('Precio GE antes del cambio', C.precioEnFecha(hist, 'ge', '2026-05-31').nac, 3.74);
+igual('Precio GE el día del cambio', C.precioEnFecha(hist, 'ge', '2026-06-01').nac, 6.96);
+verdad('Sin precio para un grupo sin historial', C.precioEnFecha(hist, 'gnv', '2026-06-01') === null);
+
+// Caso 11: libro de ventas de Hydra (solo fecha, sin hora)
+const fila = (fecha, importe, tipo, estado) => { const f = []; f[2] = fecha; f[8] = importe; f[16] = tipo; f[18] = estado; return f; };
+const lv = C.resumirLibroVentas([fila('01/11/2026', 200, 1, 'V'), fila('01/11/2026', 100.15, 1, 'V'), fila('01/11/2026', 50, 1, 'A'), fila('01/11/2026', 25763.91, 5, 'V'), fila('02/11/2026', 20.04, 1, 'V'), ['N°', 'x', 'FECHA DE LA FACTURA']]);
+igual('Libro de ventas: gasolina del 01/11 (sin anuladas)', lv.dias.find((d) => d.fecha === '2026-11-01' && d.grupo === 'gasolina').importe, 300.15);
+igual('Libro de ventas: diésel del 01/11', lv.dias.find((d) => d.fecha === '2026-11-01' && d.grupo === 'diesel').importe, 25763.91);
+igual('Libro de ventas: anuladas', lv.anuladas, 1);
+igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);

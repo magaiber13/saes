@@ -109,12 +109,13 @@
         <label class="campo"><span>${unidadPal} en vales / prepago</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="vales" value="${val(datos.vales ?? 0)}"></label>
         <label class="campo"><span>${unidadPal} en vales de consumo propio</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="consumo" value="${val(datos.consumo ?? 0)}"></label>
         ${prod.calibracion ? `<label class="campo"><span>${unidadPal} en calibración</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="calibracion" value="${val(datos.calibracion ?? 0)}"></label>` : ''}
+        <label class="campo"><span>${unidadPal} en muestras ANH</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="muestras" value="${val(datos.muestras ?? 0)}" title="Muestras que se lleva la ANH para control de calidad"></label>
         <label class="campo"><span>${unidadPal} a precio internacional</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="intl" value="${val(datos.intl ?? 0)}"></label>
         ${prod.referencial ? `<label class="campo"><span>Litros a precio referencial</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="refLitros" value="${val(datos.refLitros ?? 0)}"></label>` : ''}
       </div>
       <div class="lectura-resumen">
         <div><span>Total despachado</span><b data-r="total"></b></div>
-        <div><span>Volumen neto ${prod.calibracion ? '(menos vales, consumo propio y calibración)' : '(menos vales y consumo propio)'}</span><b data-r="neto"></b></div>
+        <div><span>Volumen neto ${prod.calibracion ? '(menos vales, consumo propio, calibración y muestras)' : '(menos vales, consumo propio y muestras)'}</span><b data-r="neto"></b></div>
         <div><span>Monto a precio nacional</span><b data-r="nac"></b></div>
         <div><span>Diferencial precio internacional</span><b data-r="dif"></b></div>
         ${prod.referencial ? '<div><span>Diferencial precio referencial</span><b data-r="ref"></b></div>' : ''}

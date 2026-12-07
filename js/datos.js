@@ -5,7 +5,8 @@
 (function () {
   const S = window.SAES; const U = S.u; const C = S.calc;
   const CFG = window.SAES_CONFIG || {};
-  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos'];
+  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas'];
+  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas'];
   const pk = (t) => (t === 'precios' ? 'grupo' : 'id');
   const ahora = () => new Date().toISOString();
 
@@ -84,6 +85,7 @@
     const permitido = {
       estacion: admin, productos: admin, perfiles: admin,
       precios: esGestor(r), faltantes: esGestor(r), depositos: esGestor(r), llamadas_atencion: admin,
+      estaciones: admin, precios_historial: esGestor(r), cierres_diarios: esGestor(r), ventas_facturadas: esGestor(r),
     }[tabla];
     if (!permitido) throw new Error('No tienes permiso para modificar ' + tabla.replace('_', ' '));
   }
@@ -93,7 +95,7 @@
     if (esGestor(yo.rol)) return filas;
     if (['arqueos', 'faltantes'].includes(tabla)) return filas.filter((f) => f.operador_id === yo.id);
     if (tabla === 'llamadas_atencion') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitida');
-    if (['depositos', 'auditoria'].includes(tabla)) return [];
+    if (SOLO_GESTOR.includes(tabla)) return [];
     return filas;
   }
 
@@ -132,6 +134,7 @@
       async iniciar() {
         db = leer();
         if (!db) { db = await S.semillaDemo(hash); guardar(); }
+        if (S.completarDemo && S.completarDemo(db)) guardar(); // datos de demostración creados antes de una versión nueva
         const id = sessionStorage.getItem(SESION);
         yo = id ? db.perfiles.find((p) => p.id === id && p.activo) || null : null;
         return yo;
@@ -184,8 +187,25 @@
         db[tabla][i] = nueva;
         if (yo && tabla === 'perfiles' && nueva.id === yo.id) yo = nueva;
         auditar(tabla, 'UPDATE', antes, nueva);
+        if (tabla === 'precios' && ['nac', 'intl', 'ref'].some((k) => C.n(antes[k]) !== C.n(nueva[k]) || (antes[k] == null) !== (nueva[k] == null))) {
+          // Igual que el trigger registrar_precio_historial de la migración 2026-12-07
+          const hoy = U.hoy();
+          const h = db.precios_historial.find((x) => x.estacion_id === 1 && x.grupo === nueva.grupo && x.vigente_desde === hoy);
+          const val = { nac: nueva.nac, intl: nueva.intl ?? null, ref: nueva.ref ?? null, registrado_por: yo ? yo.nombre : 'Sistema', motivo_cambio: nueva.motivo_cambio || null, updated_at: ahora() };
+          if (h) { const a2 = { ...h }; Object.assign(h, val); auditar('precios_historial', 'UPDATE', a2, h); }
+          else { const f = { id: U.uuid(), estacion_id: 1, grupo: nueva.grupo, vigente_desde: hoy, created_at: ahora(), ...val }; db.precios_historial.push(f); auditar('precios_historial', 'INSERT', null, f); }
+        }
         guardar();
         return U.copia(nueva);
+      },
+      // Inserta o actualiza según las columnas únicas indicadas (ej. ['estacion_id','fecha','grupo'])
+      async upsert(tabla, filas, claves) {
+        const out = [];
+        for (const f of filas) {
+          const ex = db[tabla].find((x) => claves.every((k) => String(x[k]) === String(f[k])));
+          out.push(ex ? await api.actualizar(tabla, ex.id, f) : await api.insertar(tabla, f));
+        }
+        return out;
       },
       async eliminar(tabla, id) {
         const i = db[tabla].findIndex((f) => f[pk(tabla)] === id);
@@ -278,6 +298,7 @@
         if (yo && tabla === 'perfiles' && id === yo.id) yo = data;
         return data;
       },
+      async upsert(tabla, filas, claves) { const { data, error } = await sb.from(tabla).upsert(filas, { onConflict: claves.join(',') }).select(); err(error); return data || []; },
       async eliminar(tabla, id) { const { error } = await sb.from(tabla).delete().eq(pk(tabla), id); err(error); },
       async ultimoCierre(producto, fecha, turnoOrden) {
         const args = { p_producto: producto, p_fecha: fecha, p_turno_orden: turnoOrden };
