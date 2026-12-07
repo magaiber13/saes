@@ -1,0 +1,7 @@
+# Archivos que no deben subirse al repositorio
+*.zip
+SAES_sistema_completo.html
+capturas/
+scratchpad/
+.DS_Store
+Thumbs.db

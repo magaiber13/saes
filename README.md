@@ -1,0 +1,32 @@
+# SAES
+
+Sistema web para la gestión y el control de arqueos de caja de la Estación de Servicio Mariscal Sucre.
+
+- En línea: https://magaiber13.github.io/saes/
+- Tecnología: HTML, CSS y JavaScript sin compilación (GitHub Pages) + Supabase (Auth, PostgreSQL, RLS).
+- Guía de instalación completa: `LEEME.html`.
+
+## Carpetas
+
+| Carpeta | Contenido |
+|---|---|
+| `index.html`, `css/`, `js/`, `img/` | El sistema publicado en GitHub Pages |
+| `js/config.js` | URL y clave pública ("anon"/"publishable") de Supabase. El sitio en línea depende de este archivo: no borrarlo ni vaciarlo. Nunca poner aquí la clave `service_role`. Si se dejan vacías, el sistema funciona en modo demostración. |
+| `manuales/` | Manuales de usuario en PDF por rol (se abren desde el menú "Manual de usuario") |
+| `supabase/esquema.sql` | Base de datos completa (tablas, permisos RLS, triggers, funciones). Solo para un proyecto Supabase nuevo y vacío. |
+| `supabase/migracion_*.sql` | Cambios a la base de datos que ya está en uso, en orden de fecha |
+| `pruebas/` | Pruebas de los cálculos del arqueo |
+
+## Cambios en la base de datos
+
+La base de datos en uso ya tiene `esquema.sql` aplicado. **No volver a ejecutar `esquema.sql`** sobre ella: cada cambio nuevo va en un archivo `supabase/migracion_AAAA-MM-DD_tema.sql`, que se ejecuta en el SQL Editor de Supabase **antes** de publicar los archivos JS que lo usan.
+
+Migraciones aplicadas:
+
+1. `migracion_2026-11-30_tolerancia.sql`: tolerancia de diferencia de caja (hasta Bs 0,10).
+
+## Pruebas
+
+```
+node pruebas/pruebas-calculos.js
+```
