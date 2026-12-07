@@ -24,6 +24,7 @@ La base de datos en uso ya tiene `esquema.sql` aplicado. **No volver a ejecutar 
 Migraciones aplicadas:
 
 1. `migracion_2026-11-30_tolerancia.sql`: tolerancia de diferencia de caja (hasta Bs 0,10).
+2. `migracion_2026-12-07_cierre_diario.sql`: estaciones, historial de precios por fecha, arqueo general diario (cierre del día) y libro de ventas de Hydra.
 
 ## Pruebas
 

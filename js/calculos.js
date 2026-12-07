@@ -62,7 +62,7 @@
     d = d || {}; precio = precio || {};
     const r = {
       tipo: prod.tipo, esperado: 0, montoExacto: 0, ajusteRedondeo: 0,
-      totalUnidades: 0, neto: 0, vales: 0, consumo: 0, calibracion: 0, intl: 0,
+      totalUnidades: 0, neto: 0, vales: 0, consumo: 0, calibracion: 0, muestras: 0, intl: 0,
       montoNac: 0, montoDif: 0, refLitros: 0, refPrecio: 0, refAjuste: 0, diferencial: 0,
       mangueras: [], manguerasInvalidas: false, manguerasIncompletas: false, glp: null,
     };
@@ -106,8 +106,9 @@
       r.vales = Math.max(0, n(d.vales));
       r.consumo = Math.max(0, n(d.consumo)); // consumo propio de la estación (no se cobra)
       r.calibracion = prod.calibracion ? Math.max(0, n(d.calibracion)) : 0;
+      r.muestras = Math.max(0, n(d.muestras)); // muestras que se lleva la ANH (control de calidad): no se cobran
       r.intl = Math.max(0, n(d.intl));
-      r.neto = r3(Math.max(r.totalUnidades - r.vales - r.consumo - r.calibracion, 0));
+      r.neto = r3(Math.max(r.totalUnidades - r.vales - r.consumo - r.calibracion - r.muestras, 0));
       const montoNac = r.neto * n(precio.nac);
       const montoDif = r.intl * (n(precio.intl || precio.nac) - n(precio.nac));
       let refAjuste = 0;
@@ -151,7 +152,7 @@
     } else {
       if (!(d.mangueras || []).length || r.manguerasIncompletas) e.push('Completa las lecturas inicial y final de todas las mangueras.');
       if (r.manguerasInvalidas) e.push('Ninguna lectura final puede ser menor que su lectura inicial.');
-      if (r.vales + r.consumo + r.calibracion > r.totalUnidades + 0.0005) e.push('Los vales, el consumo propio y la calibración juntos no pueden superar el volumen total despachado.');
+      if (r.vales + r.consumo + r.calibracion + r.muestras > r.totalUnidades + 0.0005) e.push('Los vales, el consumo propio, la calibración y las muestras juntos no pueden superar el volumen total despachado.');
       if (prod.referencial) {
         if (r.intl + r.refLitros > r.neto + 0.0005) e.push('Los litros a precio internacional y referencial no pueden superar el volumen neto.');
       } else if (r.intl > r.neto + 0.0005) e.push('Los litros a precio internacional no pueden superar el volumen neto vendido.');
@@ -272,6 +273,118 @@
     };
   }
 
-  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX };
+  /* ===================== Cierre diario (Arq. General D. + P. Financiera) =====================
+     Replica las fórmulas de la planilla "Consolidado ES Mariscal Sucre":
+     - Arq. General D.:  litros = final − inicial ;  monto = ROUND(litros × precio, 2)
+     - P. Financiera:    K vendido = ROUND(total − calibración − muestras − consumo − post pago − anticipado − instructivo, 3)
+                         L monto   = ROUND(total × precio, 2) − (salidas × precio)
+                         M depósito = ROUNDUP(L, 1)  (una sola vez por día y producto)   S = M − L
+     - VTA. PREC. INT.:  diferencial = litros internacional × (precio internacional − nacional) (+ referencial en diésel)
+     - Cuadre IVA:       facturado del día − M − diferencial = 0
+     El día contable es la fecha de factura: las lecturas de las 0:00 las corrige el supervisor/administrador
+     y el sistema avisa con el monto de la diferencia frente al libro de ventas. */
+  const SALIDAS = ['calibracion', 'muestras', 'consumo', 'post_pago', 'anticipado', 'instructivo'];
+  const redondearArriba10 = (v) => r2(Math.ceil(Number(Number(v).toFixed(8)) * 10 - 1e-9) / 10);
+
+  /* entrada: { productos, mangueras:[{producto_id,disp,lado,ini,fin}], salidas:{grupo:{...}},
+               precios:{grupo_deposito:{nac,intl,ref}}, arqueos:[...del día], facturado:{grupo: importe} } */
+  function calcularCierre(entrada) {
+    const e = entrada || {};
+    const prods = (e.productos || []).filter((p) => p.tipo !== 'glp');
+    const prodPorId = Object.fromEntries(prods.map((p) => [p.id, p]));
+    const grupos = [];
+    prods.forEach((p) => { if (!grupos.includes(p.grupo_deposito)) grupos.push(p.grupo_deposito); });
+    const mangueras = (e.mangueras || []).filter((m) => prodPorId[m.producto_id]).map((m) => {
+      const p = prodPorId[m.producto_id];
+      const precio = n(((e.precios || {})[p.grupo_deposito] || {}).nac);
+      const completa = !vacio(m.ini) && !vacio(m.fin);
+      const litros = completa ? r3(n(m.fin) - n(m.ini)) : 0;
+      return { ...m, grupo: p.grupo_deposito, completa, invalida: completa && litros < 0, litros, monto: r2(litros * precio) };
+    });
+    const porGrupo = {};
+    grupos.forEach((g) => {
+      const pr = (e.precios || {})[g] || {};
+      const nac = n(pr.nac);
+      const sal = (e.salidas || {})[g] || {};
+      const ms = mangueras.filter((m) => m.grupo === g);
+      const total = r3(ms.reduce((s, m) => s + m.litros, 0));
+      const salidas = {}; SALIDAS.forEach((k) => (salidas[k] = Math.max(0, n(sal[k]))));
+      const totalSalidas = r3(SALIDAS.reduce((s, k) => s + salidas[k], 0));
+      const vendido = r3(total - totalSalidas);
+      const montoL = r2(total * nac) - totalSalidas * nac;
+      const deposito = redondearArriba10(montoL);
+      const arqs = (e.arqueos || []).filter((a) => prodPorId[a.producto_id] && prodPorId[a.producto_id].grupo_deposito === g);
+      const suma = (f) => r3(arqs.reduce((s, a) => s + n(f(a.calculo || {})), 0));
+      const litrosIntl = suma((c) => c.intl), litrosRef = suma((c) => c.refLitros);
+      const difIntl = pr.intl ? r2(litrosIntl * (n(pr.intl) - nac)) : 0;
+      const difRef = pr.ref ? r2(litrosRef * (n(pr.ref) - nac)) : 0;
+      const diferencial = r2(difIntl + difRef);
+      const pos = r2(arqs.reduce((s, a) => s + n(a.pos), 0));
+      const fact = (e.facturado || {})[g];
+      const hayFact = fact !== undefined && fact !== null && fact !== '';
+      porGrupo[g] = {
+        grupo: g, precio: nac, total, salidas, totalSalidas, vendido,
+        monto: r2(montoL), deposito, redondeo: r2(deposito - montoL),
+        litrosIntl, litrosRef, difIntl, difRef, diferencial, pos, efectivo: r2(deposito - pos),
+        sugerido: { calibracion: suma((c) => c.calibracion), muestras: suma((c) => c.muestras), consumo: suma((c) => c.consumo), vales: suma((c) => c.vales) },
+        arqueos: arqs.length,
+        facturado: hayFact ? r2(n(fact)) : null,
+        difIva: hayFact ? r2(n(fact) - deposito - diferencial) : null,
+        manguerasInvalidas: ms.some((m) => m.invalida), manguerasIncompletas: ms.some((m) => !m.completa),
+        salidasExcedidas: totalSalidas > total + 0.0005,
+      };
+    });
+    const t = (k) => r2(grupos.reduce((s, g) => s + porGrupo[g][k], 0));
+    return { mangueras, porGrupo, grupos, totales: { deposito: t('deposito'), diferencial: t('diferencial'), pos: t('pos'), efectivo: t('efectivo') } };
+  }
+
+  /* Errores que impiden cerrar el día y avisos que solo se muestran */
+  const NOMBRE_GRUPO = { gasolina: 'Gasolina', diesel: 'Diésel', gnv: 'GNV' };
+  function validarCierre(res) {
+    const errores = [], avisos = [];
+    res.grupos.forEach((grupo) => {
+      const x = res.porGrupo[grupo];
+      const g = NOMBRE_GRUPO[grupo] || grupo;
+      if (x.manguerasIncompletas) errores.push(`${g}: completa las lecturas de las 0:00 de todas las mangueras.`);
+      if (x.manguerasInvalidas) errores.push(`${g}: una lectura final es menor que la inicial.`);
+      if (x.salidasExcedidas) errores.push(`${g}: las salidas sin cobro superan el volumen total.`);
+      if (!(x.precio > 0)) errores.push(`${g}: no hay precio nacional para esta fecha.`);
+      if (x.difIva === null) avisos.push(`${g}: falta importar el libro de ventas de este día; no se puede comparar con lo facturado.`);
+      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − depósito ${x.deposito.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}). Revisa las lecturas de las 0:00 y las salidas.`);
+    });
+    return { errores, avisos };
+  }
+
+  /* Precio vigente en una fecha según el historial (como LOOKUP(fecha, PRECIOS!A:A, col) de la planilla) */
+  function precioEnFecha(historial, grupo, fecha) {
+    const filas = (historial || []).filter((h) => h.grupo === grupo && String(h.vigente_desde) <= String(fecha))
+      .sort((a, b) => String(b.vigente_desde).localeCompare(String(a.vigente_desde)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    return filas[0] || null;
+  }
+
+  /* Lee las filas del libro de ventas exportado de Hydra (Hoja1) y suma el importe por fecha y producto.
+     Columnas: C fecha (dd/mm/aaaa), I importe total, Q tipo de producto (1 gasolina, 5 diésel, 6 GNV), S estado (V válida, A anulada) */
+  const TIPO_PRODUCTO = { 1: 'gasolina', 5: 'diesel', 6: 'gnv' };
+  function resumirLibroVentas(filas) {
+    const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0;
+    const fechaIso = (v) => {
+      if (v instanceof Date) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
+      const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+    };
+    (filas || []).forEach((f) => {
+      const fecha = fechaIso(f[2]);
+      const grupo = TIPO_PRODUCTO[Math.trunc(n(f[16]))];
+      if (!fecha || !grupo) { ignoradas++; return; }
+      const k = fecha + '|' + grupo;
+      const x = (res[k] = res[k] || { fecha, grupo, importe: 0, facturas: 0, anuladas: 0 });
+      if (String(f[18] || '').trim().toUpperCase() === 'A') { x.anuladas++; anuladas++; return; }
+      x.importe = r2(x.importe + n(f[8])); x.facturas++; facturas++;
+    });
+    return { dias: Object.values(res).sort((a, b) => (a.fecha + a.grupo).localeCompare(b.fecha + b.grupo)), facturas, anuladas, ignoradas };
+  }
+
+  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+    SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);

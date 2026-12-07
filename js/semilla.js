@@ -114,4 +114,19 @@
     return db;
   };
   S.USUARIOS_DEMO = USUARIOS;
+
+  // Tablas agregadas en la migración 2026-12-07 (estaciones, historial de precios, cierre diario, libro de ventas).
+  // También completa los datos de demostración guardados con una versión anterior. Devuelve true si cambió algo.
+  S.completarDemo = function (db) {
+    let cambio = false;
+    const ahora = new Date().toISOString();
+    if (!db.estaciones) { const e = (db.estacion || [])[0] || ESTACION; db.estaciones = [{ id: 1, nombre: e.nombre, ciudad: e.ciudad, codigo: null, activa: true, created_at: ahora, updated_at: ahora }]; cambio = true; }
+    if (!db.precios_historial) {
+      db.precios_historial = (db.precios || []).map((p) => ({ id: U.uuid(), estacion_id: 1, grupo: p.grupo, nac: p.nac, intl: p.intl ?? null, ref: p.ref ?? null, vigente_desde: '2000-01-01', registrado_por: 'Sistema', motivo_cambio: 'Precio vigente al iniciar el historial', created_at: ahora, updated_at: ahora }));
+      cambio = true;
+    }
+    if (!db.cierres_diarios) { db.cierres_diarios = []; cambio = true; }
+    if (!db.ventas_facturadas) { db.ventas_facturadas = []; cambio = true; }
+    return cambio;
+  };
 })();

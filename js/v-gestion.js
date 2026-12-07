@@ -408,6 +408,16 @@
       <div class="tabla-scroll"><table class="tabla"><thead><tr><th>Producto</th><th>Nacional (Bs)</th><th>Internacional (Bs)</th><th>Referencial (Bs)</th></tr></thead><tbody>
       ${precios.map((p) => `<tr><td>${U.esc(p.nombre)}</td>${['nac', 'intl', 'ref'].map((k) => `<td>${!(k === 'nac' || (k === 'intl' && p.grupo !== 'glp') || (k === 'ref' && p.grupo === 'diesel')) ? '—' : `<input type="number" step="0.01" min="0.01" data-g="${p.grupo}" data-k="${k}" value="${p[k] ?? ''}">`}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div><div class="acciones"><button class="primario">Guardar precios</button></div></form>
+      <section class="tarjeta"><h2>Precios por fecha</h2>
+        <p class="ayuda">Igual que la hoja PRECIOS de la planilla: cada fila rige desde su fecha hasta el siguiente cambio. El arqueo general diario usa el precio vigente en su fecha. Cada cambio de la tabla de arriba agrega una fila con la fecha de hoy; aquí puedes cargar cambios pasados.</p>
+        ${S.db.modo !== 'local' && !(S.cat.preciosHist || []).length ? '<div class="aviso amarillo">El historial de precios se activa al ejecutar en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>' : U.tabla([{ t: 'Producto', f: (h) => U.esc((precios.find((p) => p.grupo === h.grupo) || {}).nombre || h.grupo) }, { t: 'Vigente desde', f: (h) => (h.vigente_desde <= '2000-01-01' ? 'Inicio del historial' : U.fecha(h.vigente_desde)) }, { t: 'Nacional', num: 1, f: (h) => U.bs(h.nac) }, { t: 'Internacional', num: 1, f: (h) => (h.intl == null ? '—' : U.bs(h.intl)) }, { t: 'Referencial', num: 1, f: (h) => (h.ref == null ? '—' : U.bs(h.ref)) }, { t: 'Registrado por', k: 'registrado_por' }, { t: 'Motivo', k: 'motivo_cambio' }],
+          (S.cat.preciosHist || []).slice().sort((a, b) => b.vigente_desde.localeCompare(a.vigente_desde) || a.grupo.localeCompare(b.grupo)), { vacio: 'Sin historial.' })}
+        <form class="fila-campos" id="f-hist"><label class="campo"><span>Producto</span><select name="grupo">${precios.map((p) => `<option value="${p.grupo}">${U.esc(p.nombre)}</option>`).join('')}</select></label>
+          <label class="campo"><span>Vigente desde</span><input type="date" name="vigente_desde" max="${U.hoy()}" required></label>
+          <label class="campo"><span>Nacional (Bs)</span><input type="number" step="0.01" min="0.01" name="nac" required></label>
+          <label class="campo"><span>Internacional (Bs)</span><input type="number" step="0.01" min="0.01" name="intl"></label>
+          <label class="campo"><span>Referencial (Bs)</span><input type="number" step="0.01" min="0.01" name="ref"></label>
+          <button class="primario">Agregar precio con fecha</button></form></section>
       <section class="tarjeta"><h2>Historial de cambios de precio</h2>${U.tabla([{ t: 'Fecha', f: (x) => U.fechaHora(x.fecha) }, { t: 'Usuario', k: 'usuario_nombre' }, { t: 'Producto', f: (x) => U.esc((x.despues || x.antes || {}).nombre) }, { t: 'Cambio', f: (x) => S.cambiosAuditoria(x) }, { t: 'Motivo', k: 'motivo' }], hist, { vacio: 'Sin cambios registrados.' })}</section>`;
     U.$('#f-precios', cont).onsubmit = async (e) => {
       e.preventDefault();
@@ -423,6 +433,14 @@
       const motivo = await U.pedirTexto('Motivo del cambio de precio', 'Ej: D.S. N.º … / instrucción de la empresa');
       if (!motivo) return;
       try { for (const [g, c] of Object.entries(cambios)) await S.db.actualizar('precios', g, { ...c, motivo_cambio: motivo }); await S.srv.cargarCatalogos(); U.toast('Precios actualizados.'); S.mostrar(); }
+      catch (err) { U.toast(err.message, 'error'); }
+    };
+    U.$('#f-hist', cont).onsubmit = async (e) => {
+      e.preventDefault();
+      const d = U.leerFormulario(e.target);
+      const motivo = await U.pedirTexto('Motivo del precio con fecha', 'Ej: D.S. N.º … / dato de la hoja PRECIOS de la planilla');
+      if (!motivo) return;
+      try { await S.srv.agregarPrecioHistorial({ ...d, motivo }); U.toast('Precio agregado al historial.'); S.mostrar(); }
       catch (err) { U.toast(err.message, 'error'); }
     };
   };
@@ -463,7 +481,7 @@
   };
 
   // =============== Auditoría ===============
-  const TABLAS = { arqueos: 'Arqueos', faltantes: 'Faltantes', llamadas_atencion: 'Llamadas de atención', depositos: 'Depósitos', precios: 'Precios', perfiles: 'Usuarios', productos: 'Productos', estacion: 'Estación' };
+  const TABLAS = { arqueos: 'Arqueos', faltantes: 'Faltantes', llamadas_atencion: 'Llamadas de atención', depositos: 'Depósitos', precios: 'Precios', precios_historial: 'Historial de precios', cierres_diarios: 'Arqueo general diario', ventas_facturadas: 'Libro de ventas', perfiles: 'Usuarios', productos: 'Productos', estacion: 'Estación', estaciones: 'Estaciones' };
   V.auditoria = async (cont) => {
     const q = S.query();
     const desde = q.desde || U.sumarDias(U.hoy(), -7), hasta = q.hasta || U.hoy();

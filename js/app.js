@@ -10,6 +10,7 @@
     { ruta: 'arqueos', t: 'Historial de arqueos', roles: ['operador', 'supervisor', 'administrador'], i: '☰' },
     { ruta: 'faltantes', t: 'Historial de faltantes', roles: ['operador', 'supervisor', 'administrador'], i: '!' },
     { ruta: 'llamadas', t: 'Llamadas de atención', roles: ['operador', 'supervisor', 'administrador'], i: '✉' },
+    { ruta: 'cierres', t: 'Arqueo general diario', roles: ['supervisor', 'administrador'], i: '▦' },
     { ruta: 'depositos', t: 'Depósitos', roles: ['supervisor', 'administrador'], i: '🏦' },
     { ruta: 'reportes', t: 'Reportes', roles: ['supervisor', 'administrador'], i: '▤' },
     { ruta: 'precios', t: 'Precios', roles: ['supervisor', 'administrador'], i: 'Bs' },
@@ -33,6 +34,8 @@
     { re: /^depositos$/, v: 'depositos', roles: ['supervisor', 'administrador'] },
     { re: /^deposito\/nuevo$/, v: 'depositoNuevo', roles: ['supervisor', 'administrador'] },
     { re: /^deposito\/(.+)$/, v: 'deposito', roles: ['supervisor', 'administrador'] },
+    { re: /^cierres$/, v: 'cierres', roles: ['supervisor', 'administrador'] },
+    { re: /^cierre\/(.+)$/, v: 'cierre', roles: ['supervisor', 'administrador'] },
     { re: /^reportes$/, v: 'reportes', roles: ['supervisor', 'administrador'] },
     { re: /^precios$/, v: 'precios', roles: ['supervisor', 'administrador'] },
     { re: /^usuarios$/, v: 'usuarios', roles: ['administrador'] },
@@ -71,7 +74,7 @@
   function pintarMarco(ruta) {
     const p = yo();
     const items = MENU.filter((m) => m.roles.includes(p.rol));
-    const activo = (m) => ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
+    const activo = (m) => ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
     U.$('#app').innerHTML = `
       ${S.db.modo === 'local' ? '<div class="banda-demo">Modo demostración: los datos se guardan solo en este navegador. <a href="LEEME.html" target="_blank">Cómo conectar la base de datos</a></div>' : ''}
       <header class="barra">
