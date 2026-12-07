@@ -82,6 +82,7 @@
 
   // cierres: [{fecha, datos, calculo, estado}]; arqueosPorFecha: {fecha: [arqueos]} para el arqueo de billetes
   S.exportarCierresExcel = (archivo, cierres, productos, estacionNombre, arqueosPorFecha) => {
+    const estacion = S.cat && S.cat.estacion;
     if (!window.XLSX) { S.u.toast('No se encontró la librería de Excel.', 'error'); return; }
     const P = S.planilla;
     cierres = cierres.filter(Boolean).slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -111,6 +112,7 @@
       ag.celda(r, 4, 'FECHA:', 'b d s12', { bg: 'FFFFFF' }); ag.celda(r, 5, { fecha: cz.fecha }, 'b t s14', { bg: 'FFFF99', nf: NFD });
       r++;
       const totales = {}; const salidasF = {};
+      const sal4 = (g) => P.SALIDAS_ARQ.reduce((t, k) => t + C.n((((datos.salidas || {})[g]) || {})[k.k]), 0);
       bloques.forEach((bl, ib) => {
         const F = P.BLOQUE[bl.grupo]; const g = bl.grupo;
         const precio = C.n((precios[g] || {}).nac);
@@ -164,22 +166,21 @@
       ag.celda(r, 0, 'PRODUCTO', 'b c m s9 md', { bg: 'FFFFCC' });
       P.SALIDAS_ARQ.forEach((s, i) => ag.celda(r, 1 + i, s.t, 'b c m s8 md w', { bg: 'FFFFCC' }));
       ag.celda(r, 5, 'MONTO Bs.', 'b c m s9 md', { bg: 'FFFFCC' });
-      P.SALIDAS_EXTRA.forEach((s, i) => ag.celda(r, 6 + i, s.t, 'b c m s8 md w', { bg: 'FFFFCC' }));
       r++;
       bloques.forEach((bl) => {
         const g = bl.grupo; const F = P.BLOQUE[g]; const sal = ((datos.salidas || {})[g]) || {}; const x = pg[g] || {};
         ag.alto(r, 18.75);
         ag.celda(r, 0, F.corto, 't s12', { bg: F.salida });
         P.SALIDAS_ARQ.forEach((s, i) => ag.celda(r, 1 + i, C.n(sal[s.k]), 't s12', { bg: 'FFFFFF', nf: NF2 }));
-        P.SALIDAS_EXTRA.forEach((s, i) => ag.celda(r, 6 + i, C.n(sal[s.k]), 't s12', { bg: 'FFFFFF', nf: NF2 }));
-        ag.celda(r, 5, { f: `ROUND(((B${R(r)}+C${R(r)}+D${R(r)}+E${R(r)}+G${R(r)}+H${R(r)})*$L$${totales[g].precio}),2)`, v: C.r2(C.n(x.totalSalidas) * C.n(x.precio)) }, 'b d t s14', { bg: 'B9CDE5', nf: NF2 });
+        ag.celda(r, 5, { f: `ROUND(((C${R(r)}+D${R(r)}+E${R(r)}+B${R(r)})*$L$${totales[g].precio}),2)`, v: C.r2(sal4(g) * C.n(x.precio)) }, 'b d t s14', { bg: 'B9CDE5', nf: NF2 });
         salidasF[g] = R(r);
+        refAG[cz.fecha + '|' + g] = { ...refAG[cz.fecha + '|' + g], pruebas: `${hojaRef(AG)}!D${R(r)}`, consumo: `${hojaRef(AG)}!E${R(r)}` };
         r++;
       });
       ag.alto(r, 18.75);
       ag.celda(r, 3, 'TOTAL VENTA Bs.', 'b d s11', { s: 2 });
       const fTot = bloques.map((bl) => `F${totales[bl.grupo].fila}`).join('+') + bloques.map((bl) => `-F${salidasF[bl.grupo]}`).join('');
-      ag.celda(r, 5, { f: fTot, v: bloques.reduce((s, bl) => s + C.r2(C.n(pg[bl.grupo].total) * C.n(pg[bl.grupo].precio)) - C.r2(C.n(pg[bl.grupo].totalSalidas) * C.n(pg[bl.grupo].precio)), 0) }, 'b d md s14', { nf: NF2 });
+      ag.celda(r, 5, { f: fTot, v: bloques.reduce((s, bl) => s + C.r2(C.n(pg[bl.grupo].total) * C.n(pg[bl.grupo].precio)) - C.r2(sal4(bl.grupo) * C.n(pg[bl.grupo].precio)), 0) }, 'b d md s14', { nf: NF2 });
       r++;
       ag.alto(r, 12.75); r++;
       // Arqueo de billetes
@@ -205,7 +206,8 @@
       const filaContado = R(r);
       r++;
       ag.alto(r, 13.7); r++;
-      // Depósitos
+      // Depósitos: cuentas de la estación
+      P.textosCuentas(estacion).forEach((t) => { ag.alto(r, 18); ag.celda(r, 0, t, 'b s11 dd', { bg: 'FFFFCC', s: 6 }); r++; });
       ag.alto(r, 30);
       ag.celda(r, 0, 'CONCEPTO', 'b c m dd', { bg: 'FFFFCC', s: 3 }); ag.celda(r, 3, 'FECHA DEP.', 'b c m dd', { bg: 'FFFFCC' });
       ag.celda(r, 4, 'No. COMPROBANTE', 'b c m dd', { bg: 'FFFFCC' }); ag.celda(r, 5, 'TOTAL DEPOSITOS', 'b c m s9 dd', { bg: 'FFFFCC' });
@@ -246,6 +248,52 @@
     wsAG['!margins'] = { left: 0.56, right: 0.24, top: 0.75, bottom: 0.35, header: 0.5, footer: 0.2 };
     XLSX.utils.book_append_sheet(wb, wsAG, AG);
 
+    // ---------- SALIDAS Y RETORNOS ----------
+    const SYR = 'SALIDAS Y RETORNOS';
+    const refSyr = {};
+    const sy = Hoja('Garamond');
+    ['ESTACION DE SERVICIO ' + corto, 'CONSUMO PROPIO Y PRUEBAS MANGUERA', cierres.length ? P.mesDe(cierres[0].fecha) : '', '(Expresado en Litros)'].forEach((t, i) => { sy.alto(i, 15.75); sy.celda(i, 0, t, 'b c s12', { fuente: 'Arial', s: 26 }); });
+    const az = (r0, c0, t, span, bg) => sy.celda(r0, c0, t, 'b c m w s7 md', { s: span, bg: bg || '333399' });
+    const blanco = (r0, c0) => { const k = sy.dir(r0, c0); sy.ws[k].s.font.color = { rgb: 'FFFFFF' }; };
+    sy.alto(5, 30);
+    [[0, 'FECHA', 1], [1, 'No. DEL VALE', 1], [2, 'PRUEBAS MANGUERA CON RETORNO A TANQUE (Lts.)', 12], [15, 'No. DEL VALE', 1], [16, 'DESCRIPCION DE LA ENTREGA ', 1], [17, 'SALIDA DE COMBUSTIBLE SIN RETORNO (Lts.)', 9, '558ED5']]
+      .forEach(([c0, t, sp, bg]) => { az(5, c0, t, sp, bg); for (let i = 0; i < sp; i++) blanco(5, c0 + i); });
+    sy.alto(6, 24);
+    [[0, '', 1], [1, '', 1], [2, 'CALIBRACION IBMETRO', 3], [5, 'VERIFICACION ANH', 3], [8, 'EMPRESAS DE SERVICIO', 3], [11, 'TOTAL LITROS.', 3], [15, '', 1], [16, '', 1], [17, 'MUESTRAS ANH', 3, '77933C'], [20, 'CONSUMO PROPIO YPFB', 3], [23, 'TOTAL LITROS.', 3]]
+      .forEach(([c0, t, sp, bg]) => { az(6, c0, t, sp, bg); for (let i = 0; i < sp; i++) blanco(6, c0 + i); });
+    sy.alto(7, 15);
+    Object.entries(P.SYR_FILA9).forEach(([cl, g]) => sy.celda(7, L2C(cl), P.SYR[g].t, 'b c m s8 md', { fuente: 'Arial', bg: P.SYR[g].bg }));
+    let fy = 8;
+    const accY = {};
+    cierres.forEach((cz) => {
+      const pg = (cz.calculo && cz.calculo.porGrupo) || {};
+      const R = fy + 1;
+      sy.alto(fy, 13.5);
+      sy.celda(fy, 0, { fecha: cz.fecha }, 'c m t w', { bg: 'FFFFCC', nf: NFD });
+      sy.celda(fy, 1, '-', 'c t'); sy.celda(fy, 14, '', ''); sy.celda(fy, 15, '-', 'c m t', { sz: 9 }); sy.celda(fy, 16, 'C. PROPIO - P. ANTICIPADO', 't', { sz: 9 });
+      Object.entries(P.SYR).forEach(([g, k]) => {
+        const sal = ((cz.datos.salidas || {})[g]) || {}; const ref = refAG[cz.fecha + '|' + g] || {}; const activo = !!pg[g];
+        const v = (key) => (activo ? C.n(sal[key]) : 0);
+        const put = (cl, val, k2, o) => { sy.celda(fy, L2C(cl), val, k2 || 'd t', { nf: NF2, ...(o || {}) }); accY[cl] = (accY[cl] || 0) + C.n(typeof val === 'object' ? val.v : val); };
+        put(k.cal, ref.pruebas ? { f: ref.pruebas, v: v('calibracion') } : v('calibracion'));
+        put(k.ver, v('verificacion')); put(k.emp, v('empresas'));
+        put(k.totR, { f: `SUM(${k.cal}${R}+${k.ver}${R}+${k.emp}${R})`, v: v('calibracion') + v('verificacion') + v('empresas') }, 'b d t', { sz: 8, bg: 'FFFFCC' });
+        put(k.mue, v('muestras'), 'd t', { fuente: 'Calibri', sz: 9 });
+        put(k.con, ref.consumo ? { f: ref.consumo, v: v('consumo') } : v('consumo'), 'd t', { fuente: 'Calibri', sz: 9 });
+        put(k.totS, { f: `SUM(${k.mue}${R}+${k.con}${R})`, v: v('muestras') + v('consumo') }, 'b d t', { sz: 8, bg: 'FFFFCC' });
+        refSyr[cz.fecha + '|' + g] = { conRetorno: `${hojaRef(SYR)}!${k.totR}${R}`, muestras: `${hojaRef(SYR)}!${k.mue}${R}`, consumo: `${hojaRef(SYR)}!${k.con}${R}` };
+      });
+      fy++;
+    });
+    if (fy > 8) {
+      sy.alto(fy, 16.5);
+      sy.celda(fy, 0, 'TOTALES', 'b c md', { bg: 'FFCC00', s: 2 });
+      Object.keys(P.SYR_FILA9).forEach((cl) => sy.celda(fy, L2C(cl), { f: `SUM(${cl}9:${cl}${fy})`, v: C.r2(accY[cl] || 0) }, 'b d md s12', { bg: ['L', 'M', 'N', 'X', 'Y', 'Z'].includes(cl) ? 'FFFF00' : 'FFCC00', nf: NF2 }));
+    }
+    const wsY = sy.cerrar(P.ANCHOS_SYR);
+    wsY['!margins'] = { left: 0.25, right: 0.28, top: 1.378, bottom: 0.748, header: 0.315, footer: 0.315 };
+    XLSX.utils.book_append_sheet(wb, wsY, SYR);
+
     // ---------- P. Financiera por producto ----------
     grupos.forEach((g) => {
       const F = P.BLOQUE[g]; const nombre = nombreFin(g);
@@ -268,7 +316,9 @@
         h.celda(fila, 0, F.codigo, 't'); h.celda(fila, 1, corto, 't');
         h.celda(fila, 2, { fecha: cz.fecha }, 'c t', { nf: 'dd/mm/yy;@' });
         num3(3, x.total, ref.total);
-        num3(4, sal.calibracion); num3(5, sal.muestras); num3(6, sal.consumo);
+        const ry = refSyr[cz.fecha + '|' + g] || {};
+        const conRet = C.n(sal.calibracion) + C.n(sal.verificacion) + C.n(sal.empresas);
+        num3(4, conRet, ry.conRetorno); num3(5, C.n(sal.muestras), ry.muestras); num3(6, C.n(sal.consumo), ry.consumo);
         h.celda(fila, 7, C.n(sal.post_pago), 't', { nf: NF_FIN2 }); sumar(7, sal.post_pago);
         num3(8, sal.anticipado); num3(9, sal.instructivo);
         num3(10, x.vendido, `ROUND((+D${R}-E${R}-F${R}-G${R}-H${R}-I${R}-J${R}),3)`);

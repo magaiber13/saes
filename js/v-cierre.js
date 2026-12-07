@@ -141,7 +141,6 @@
     const cabS = (t) => c(t, 'b c m s8 md w', { bg: 'FFFFCC' });
     const filaCab = { A: c('PRODUCTO', 'b c m s9 md', { bg: 'FFFFCC' }), F: c('MONTO Bs.', 'b c m s9 md', { bg: 'FFFFCC' }) };
     P.SALIDAS_ARQ.forEach((s, i) => (filaCab['BCDE'[i]] = cabS(s.t)));
-    P.SALIDAS_EXTRA.forEach((s, i) => (filaCab['GH'[i]] = cabS(s.t)));
     A(30, filaCab);
     bloques.forEach((bl) => {
       const F = P.BLOQUE[bl.grupo];
@@ -150,7 +149,6 @@
       const celdaS = (s) => c(inNum(`min="0" data-sg="${bl.grupo}" data-sk="${s.k}" title="${sug[s.k] !== undefined ? 'Según arqueos: ' + U.num(sug[s.k], 3) + ' L' : ''}"`, sal[s.k] ?? 0), 't s12 xc');
       const f = { A: c(F.corto, 't s12', { bg: F.salida }), F: c('', 'b d t s14', { bg: 'B9CDE5', r: `sm-${bl.grupo}` }) };
       P.SALIDAS_ARQ.forEach((s, i) => (f['BCDE'[i]] = celdaS(s)));
-      P.SALIDAS_EXTRA.forEach((s, i) => (f['GH'[i]] = celdaS(s)));
       A(18.75, f);
     });
     A(18.75, { D: c('TOTAL VENTA Bs.', 'b d s11', { s: 2 }), F: c('', 'b d md s14', { r: 'tot-venta' }) });
@@ -161,7 +159,8 @@
     S.DENOMS.forEach((d) => A(12.75, { A: c(d >= 10 ? 'BILLETES' : 'MONEDA', 't', { s: 3 }), D: c(U.num(d, 2), 'b d t'), E: c(U.entero(cortes[d]), 'd t'), F: c(U.num(cortes[d] * d, 2), 'd t') }));
     A(18.75, { B: c('TOTAL DE ARQUEO DIARIO POR VENTA DE COMBUSTIBLES EN Bs.', 'b d', { s: 4 }), F: c(U.num(S.DENOMS.reduce((s, d) => s + cortes[d] * d, 0), 2), 'd md s14', { bg: 'FFFF00' }) });
     A(13.7, {});
-    // Depósitos
+    // Depósitos: cuentas de la estación (Configuración → Cuentas bancarias para depósitos)
+    P.textosCuentas(S.cat.estacion).forEach((t) => A(18, { A: c(U.esc(t), 'b s11 dd', { bg: 'FFFFCC', s: 6 }) }));
     A(30, { A: c('CONCEPTO', 'b c m s10 dd', { bg: 'FFFFCC', s: 3 }), D: c('FECHA DEP.', 'b c m s10 dd', { bg: 'FFFFCC' }), E: c('No. COMPROBANTE', 'b c m s10 dd', { bg: 'FFFFCC' }),
       F: c('TOTAL DEPOSITOS', 'b c m s9 dd', { bg: 'FFFFCC' }), G: c('OTROS INGRESOS', 'b c m s8 w dd', { bg: 'FFFF00', title: 'Redondeo a favor (monto a depositar − monto)' }),
       H: c('FECHA ATC', 'b c m w t cal'), I: c('MONTO ATC', 'b c m w t cal', { title: 'Cobros POS / tarjeta de los arqueos del día' }), J: c('FECHA DEP', 'b c m w t cal'), K: c('MONTO DEP', 'b c m w t cal') });
@@ -193,12 +192,45 @@
         Q: c(`<input class="xl-in" data-bg="${g}" data-bk="numero_intl" value="${vInp(bo.numero_intl)}">`, 't xc'),
         R: c(`<input class="xl-in c" type="date" data-bg="${g}" data-bk="fecha_intl" value="${vInp(bo.fecha_intl)}">`, 't xc') };
       [...NUM3, ...NUM2].forEach((col) => (fila[col] = c('', 'd t', { r: `fin-${col}-${g}` })));
+      fila.J = c(inNum(`min="0" data-sg="${g}" data-sk="instructivo" title="Volumen con instructivo escrito de la DNES"`, (datos.salidas[g] || {}).instructivo ?? 0), 't xc');
       Fi(15, fila);
     });
     const tot = { A: c('TOTALES', 'b t', { s: 3, bg: 'D9D9D9' }) };
     [...NUM3, ...NUM2, 'N', 'O', 'Q', 'R'].forEach((col) => (tot[col] = c('', 'b d t', { bg: 'D9D9D9', r: NUM3.includes(col) || NUM2.includes(col) ? `fin-${col}-tot` : undefined })));
     if (bloques.length > 1) Fi(15, tot);
     const hojaFin = `<table class="xl fin">${colgroup(P.ANCHOS_FIN)}<tbody>${f}</tbody></table>`;
+
+    // ---------- Hoja "SALIDAS Y RETORNOS" (fila del día) ----------
+    const COLS_SYR = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    let y = '';
+    const Y = (alto, celdas) => (y += filaXL(COLS_SYR, alto, celdas));
+    const nombreEst = U.esc(P.nombreLargo(S.cat.estacion && S.cat.estacion.nombre).replace('ESTACIÓN', 'ESTACION'));
+    Y(15.75, { A: c(nombreEst, 'b c s12 ar', { s: 26 }) });
+    Y(15.75, { A: c('CONSUMO PROPIO Y PRUEBAS MANGUERA', 'b c s12 ar', { s: 26 }) });
+    Y(15.75, { A: c(P.mesDe(fecha), 'b c s12 ar', { s: 26 }) });
+    Y(15.75, { A: c('(Expresado en Litros)', 'b c s12 ar', { s: 26 }) });
+    const az = (t, s, bg) => c(t, 'b c m w s7 md bco', { s, bg: bg || '333399' });
+    Y(30, { A: az('FECHA', 1), B: az('No. DEL VALE', 1), C: az('PRUEBAS MANGUERA CON RETORNO A TANQUE (Lts.)', 12), P: az('No. DEL VALE', 1), Q: az('DESCRIPCION DE LA ENTREGA', 1), R: az('SALIDA DE COMBUSTIBLE SIN RETORNO (Lts.)', 9, '558ED5') });
+    Y(24, { A: az('', 1), B: az('', 1), C: az('CALIBRACION IBMETRO', 3), F: az('VERIFICACION ANH', 3), I: az('EMPRESAS DE SERVICIO', 3), L: az('TOTAL LITROS.', 3), P: az('', 1), Q: az('', 1), R: az('MUESTRAS ANH', 3, '77933C'), U: az('CONSUMO PROPIO YPFB', 3), X: az('TOTAL LITROS.', 3) });
+    const f9 = {};
+    Object.entries(P.SYR_FILA9).forEach(([col, g]) => (f9[col] = c(P.SYR[g].t, 'b c m s8 md ar', { bg: P.SYR[g].bg })));
+    Y(15, f9);
+    const fd = { A: c(U.fecha(fecha), 'c m t', { bg: 'FFFFCC' }), B: c('-', 'c t'), P: c('-', 'c t s9'), Q: c('C. PROPIO - P. ANTICIPADO', 't s9') };
+    Object.entries(P.SYR).forEach(([g, k]) => {
+      const activo = grupos.includes(g);
+      const sal = activo ? (datos.salidas[g] = datos.salidas[g] || {}) : {};
+      const inp = (key, tit) => (activo ? c(inNum(`min="0" data-sg="${g}" data-sk="${key}" title="${tit}"`, sal[key] ?? 0), 't xc', { bg: 'FFFFFF' }) : c('', 'd t'));
+      fd[k.cal] = c('', 'd t', { r: activo ? `syr-cal-${g}` : undefined, title: 'Viene de PRUEBAS MANGUERA del Arq. General D.' });
+      fd[k.ver] = inp('verificacion', 'Verificación ANH (con retorno a tanque)');
+      fd[k.emp] = inp('empresas', 'Empresas de servicio (con retorno a tanque)');
+      fd[k.totR] = c('', 'b d t s8', { bg: 'FFFFCC', r: activo ? `syr-tr-${g}` : undefined });
+      fd[k.mue] = inp('muestras', 'Muestras que se lleva la ANH (sin retorno)');
+      fd[k.con] = c('', 'd t', { r: activo ? `syr-con-${g}` : undefined, title: 'Viene de CONSUMO PROPIO del Arq. General D.' });
+      fd[k.totS] = c('', 'b d t s8', { bg: 'FFFFCC', r: activo ? `syr-ts-${g}` : undefined });
+    });
+    Y(16.5, fd);
+    const hojaSyr = `<table class="xl syr">${colgroup(P.ANCHOS_SYR)}<tbody>${y}</tbody></table>
+      <p class="ayuda">Las pruebas de manguera y el consumo propio se escriben en la pestaña Arq. General D. Aquí se anotan la verificación ANH, las empresas de servicio y las muestras de la ANH.</p>`;
 
     // ---------- Cuadre IVA ----------
     const hojaIva = `<table class="xl">${colgroup([16, 22, 22, 22, 16])}<tbody>
@@ -225,9 +257,10 @@
       <p class="ayuda">Escribe en las casillas de color las lecturas de las 0:00 de cada manguera y, abajo, las salidas sin cobro en litros. Toca o pasa el mouse sobre una lectura para ver de dónde salió.${sugerencias.length ? '<br>Según los arqueos de los operadores: ' + U.esc(sugerencias.join(' · ')) + '.' : ''}</p>
       <div class="libro-xl">
         <div class="pestanas-xl" role="tablist">
-          <button type="button" class="activa" data-hoja="arq">Arq. General D.</button><button type="button" data-hoja="fin">P. Financiera</button><button type="button" data-hoja="iva">Cuadre IVA</button>
+          <button type="button" class="activa" data-hoja="arq">Arq. General D.</button><button type="button" data-hoja="syr">Salidas y Retornos</button><button type="button" data-hoja="fin">P. Financiera</button><button type="button" data-hoja="iva">Cuadre IVA</button>
         </div>
         <div class="hoja-xl" data-hoja-c="arq">${hojaArq}</div>
+        <div class="hoja-xl" data-hoja-c="syr" hidden>${hojaSyr}</div>
         <div class="hoja-xl" data-hoja-c="fin" hidden>${hojaFin}</div>
         <div class="hoja-xl" data-hoja-c="iva" hidden>${hojaIva}</div>
       </div>
@@ -269,12 +302,16 @@
         });
         pon(`tl-${g}`, U.num(p.total, 3)); pon(`tm-${g}`, U.num(C.r2(p.total * p.precio), 2));
         pon(`dif-${g}`, guion(p.diferencial, 2));
-        pon(`sm-${g}`, U.num(C.r2(p.totalSalidas * p.precio), 2));
+        const montoSal = C.r2(P.SALIDAS_ARQ.reduce((t, k) => t + (Number(p.salidas[k.k]) || 0), 0) * p.precio);
+        pon(`sm-${g}`, U.num(montoSal, 2));
         const bo = boleta(g);
         pon(`dep-${g}`, U.num(p.deposito, 2)); pon(`red-${g}`, guion(p.redondeo, 2));
         pon(`pos-${g}`, guion(p.pos, 2)); pon(`fd-${g}`, bo.fecha ? U.fecha(bo.fecha) : '-'); pon(`md-${g}`, U.num(p.efectivo, 2));
-        totVenta += p.monto; totDep += p.deposito; totPos += p.pos; totEfe += p.efectivo;
-        const vals = { D: p.total, E: p.salidas.calibracion, F: p.salidas.muestras, G: p.salidas.consumo, H: p.salidas.post_pago, I: p.salidas.anticipado, J: p.salidas.instructivo, K: p.vendido, L: p.monto, M: p.deposito, P: p.diferencial, S: p.redondeo };
+        totVenta += C.r2(p.total * p.precio) - montoSal; totDep += p.deposito; totPos += p.pos; totEfe += p.efectivo;
+        const conRetorno = (Number(p.salidas.calibracion) || 0) + (Number(p.salidas.verificacion) || 0) + (Number(p.salidas.empresas) || 0);
+        pon(`syr-cal-${g}`, guion(p.salidas.calibracion, 2)); pon(`syr-con-${g}`, guion(p.salidas.consumo, 2));
+        pon(`syr-tr-${g}`, guion(conRetorno, 2)); pon(`syr-ts-${g}`, guion((Number(p.salidas.muestras) || 0) + (Number(p.salidas.consumo) || 0), 2));
+        const vals = { D: p.total, E: conRetorno, F: p.salidas.muestras, G: p.salidas.consumo, H: p.salidas.post_pago, I: p.salidas.anticipado, J: p.salidas.instructivo, K: p.vendido, L: p.monto, M: p.deposito, P: p.diferencial, S: p.redondeo };
         Object.entries(vals).forEach(([col, v]) => { pon(`fin-${col}-${g}`, guion(v, 'LMPSH'.includes(col) ? 2 : 3)); sumFin[col] = (sumFin[col] || 0) + (Number(v) || 0); });
         pon(`fin-N-${g}`, bo.numero || ''); pon(`fin-O-${g}`, bo.fecha ? U.fecha(bo.fecha) : '-');
         pon(`iva-f-${g}`, p.facturado == null ? 'Sin importar' : U.num(p.facturado, 2)); pon(`iva-m-${g}`, U.num(p.ventaIva, 2)); pon(`iva-p-${g}`, guion(p.diferencial, 2));

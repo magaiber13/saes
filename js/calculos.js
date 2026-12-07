@@ -283,7 +283,9 @@
      - Cuadre IVA:       facturado del día − M − diferencial = 0
      El día contable es la fecha de factura: las lecturas de las 0:00 las corrige el supervisor/administrador
      y el sistema avisa con el monto de la diferencia frente al libro de ventas. */
-  const SALIDAS = ['calibracion', 'muestras', 'consumo', 'post_pago', 'anticipado', 'instructivo'];
+  // calibracion = pruebas manguera / calibración IBMETRO; verificacion = verificación ANH y empresas = empresas de servicio
+  // (las tres con retorno a tanque, hoja SALIDAS Y RETORNOS); muestras = muestras ANH sin retorno
+  const SALIDAS = ['calibracion', 'verificacion', 'empresas', 'muestras', 'consumo', 'post_pago', 'anticipado', 'instructivo'];
   const redondearArriba10 = (v) => r2(Math.ceil(Number(Number(v).toFixed(8)) * 10 - 1e-9) / 10);
 
   /* entrada: { productos, mangueras:[{producto_id,disp,lado,ini,fin}], salidas:{grupo:{...}},

@@ -134,6 +134,8 @@ igual('Cierre GE: POS del día', cg.pos, 120.5);
 igual('Cierre GE: efectivo a depositar', cg.efectivo, 7257.1);
 igual('Cierre GE: venta para el cuadre IVA = L + post pago (columna U)', cg.ventaIva, 7516.8);
 igual('Cierre GE: diferencia con el libro de ventas', cg.difIva, -56.4);
+const cie3 = C.calcularCierre({ productos: prodsC, mangueras: [{ producto_id: 'diesel', disp: 'D1', lado: 'A', ini: '0', fin: '100' }], salidas: { diesel: { calibracion: 5, verificacion: 3, empresas: 2 } }, precios: { diesel: { nac: 10 } } });
+igual('Cierre: verificación ANH y empresas de servicio se restan como la calibración', cie3.porGrupo.diesel.vendido, 90);
 verdad('Cierre: GLP no entra en P. Financiera', !cie.porGrupo.glp);
 const vc = C.validarCierre(cie);
 verdad('Cierre: sin errores con lecturas completas', vc.errores.length === 0);

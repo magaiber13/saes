@@ -382,3 +382,7 @@ dialog.dialogo form { padding: 20px; }
 .xl-in::-webkit-outer-spin-button, .xl-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .xl-in[type=number] { -moz-appearance: textfield; appearance: textfield; }
 @media (max-width: 700px) { .hoja-xl { padding: 6px; } }
+.xl.syr { font-family: Garamond, "EB Garamond", Georgia, serif; }
+.xl .ar { font-family: Arial, Helvetica, sans-serif; }
+.xl .bco { color: #fff; }
+.xl .s7 { font-size: 7pt; }

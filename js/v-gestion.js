@@ -511,7 +511,7 @@
         <p class="ayuda">Una diferencia de hasta este monto, faltante o sobrante, se muestra como «Cuadrado (diferencia menor)»: no genera faltante a cargo del operador ni pide justificación. Los sobrantes igual entran al depósito.</p>
         <h3>Cuentas bancarias para depósitos</h3>
         <div id="cuentas">${(est.cuentas || []).map((c, i) => `<div class="fila-campos cuenta-cfg" data-i="${i}">
-          <label class="campo"><span>Nombre</span><input data-c="nombre" value="${U.esc(c.nombre)}"></label><label class="campo"><span>Número</span><input data-c="numero" value="${U.esc(c.numero)}"></label>
+          <label class="campo"><span>Banco</span><input data-c="banco" value="${U.esc(c.banco || '')}" placeholder="Ej.: BANCO UNION S.A."></label><label class="campo"><span>Nombre</span><input data-c="nombre" value="${U.esc(c.nombre)}"></label><label class="campo"><span>Número</span><input data-c="numero" value="${U.esc(c.numero)}"></label>
           <label class="campo"><span>Tipo</span><select data-c="tipo"><option value="nacional" ${c.tipo === 'nacional' ? 'selected' : ''}>Precio nacional (venta − POS)</option><option value="diferencial" ${c.tipo === 'diferencial' ? 'selected' : ''}>Diferencial (venta internacional)</option></select></label>
           <label class="campo"><span>Productos</span><input data-c="productos" value="${U.esc((c.productos || []).join(', '))}" title="gasolina, diesel, glp, gnv"></label></div>`).join('')}</div>
         <p class="ayuda">Productos posibles: gasolina, diesel, glp, gnv.</p>
