@@ -329,7 +329,9 @@
         sugerido: { calibracion: suma((c) => c.calibracion), muestras: suma((c) => c.muestras), consumo: suma((c) => c.consumo), vales: suma((c) => c.vales) },
         arqueos: arqs.length,
         facturado: hayFact ? r2(n(fact)) : null,
-        difIva: hayFact ? r2(n(fact) - deposito - diferencial) : null,
+        // Cuadre IVA como la columna U de P. Financiera: venta sin restar el post pago (el post pago sí se factura)
+        ventaIva: r2(montoL + salidas.post_pago * nac),
+        difIva: hayFact ? r2(n(fact) - r2(montoL + salidas.post_pago * nac) - diferencial) : null,
         manguerasInvalidas: ms.some((m) => m.invalida), manguerasIncompletas: ms.some((m) => !m.completa),
         salidasExcedidas: totalSalidas > total + 0.0005,
       };
@@ -350,7 +352,7 @@
       if (x.salidasExcedidas) errores.push(`${g}: las salidas sin cobro superan el volumen total.`);
       if (!(x.precio > 0)) errores.push(`${g}: no hay precio nacional para esta fecha.`);
       if (x.difIva === null) avisos.push(`${g}: falta importar el libro de ventas de este día; no se puede comparar con lo facturado.`);
-      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − depósito ${x.deposito.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}). Revisa las lecturas de las 0:00 y las salidas.`);
+      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − venta ${x.ventaIva.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}). Revisa las lecturas de las 0:00 y las salidas.`);
     });
     return { errores, avisos };
   }
