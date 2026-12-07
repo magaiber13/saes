@@ -64,10 +64,34 @@
     U.$('#f-mes', cont).onsubmit = (e) => { e.preventDefault(); S.ir('cierres?mes=' + e.target.mes.value); };
     U.$('#abrir', cont).onclick = () => { const d = U.$('#f-mes', cont).dia.value; if (d) S.ir('cierre/' + d); else U.toast('Elige una fecha.', 'error'); };
     U.$('#libro', cont).onchange = async (e) => { if (await importarLibro(e.target)) S.mostrar(); };
-    U.$('#exp', cont).onclick = () => S.exportarCierresExcel(`SAES_arqueo_general_${mes}.xlsx`, cierres, S.cat.productos, S.cat.estacion.nombre);
+    U.$('#exp', cont).onclick = () => {
+      const porFecha = {};
+      arqs.filter((a) => a.estado !== 'borrador').forEach((a) => (porFecha[a.fecha] = porFecha[a.fecha] || []).push(a));
+      S.exportarCierresExcel(`SAES_arqueo_general_${mes}.xlsx`, cierres, S.cat.productos, S.cat.estacion.nombre, porFecha);
+    };
   };
 
   // =============== Cierre de un día ===============
+
+  // =============== Cierre de un día (con el formato de la planilla "Arq. General D.") ===============
+  const COLS_ARQ = 'ABCDEFGHIJK'.split('');
+  const COLS_FIN = 'ABCDEFGHIJKLMNOPQRS'.split('');
+  // Celda: v contenido (HTML), k clases, bg relleno, s columnas que ocupa, r clave para pintar, title
+  const c = (v, k, o) => ({ v, k, ...(o || {}) });
+  function filaXL(cols, alto, celdas) {
+    let h = `<tr${alto ? ` style="height:${alto}pt"` : ''}>`; let salto = 0;
+    cols.forEach((col) => {
+      if (salto > 0) { salto--; return; }
+      const x = celdas[col];
+      if (!x) { h += '<td></td>'; return; }
+      salto = (x.s || 1) - 1;
+      h += `<td${x.s > 1 ? ` colspan="${x.s}"` : ''}${x.k ? ` class="${x.k}"` : ''}${x.bg ? ` style="background:#${x.bg}"` : ''}${x.r ? ` data-r="${x.r}"` : ''}${x.title ? ` title="${U.esc(x.title)}"` : ''}>${x.v ?? ''}</td>`;
+    });
+    return h + '</tr>';
+  }
+  const colgroup = (anchos) => `<colgroup>${anchos.map((w) => `<col style="width:${Math.round(w * 7.6 + 5)}px">`).join('')}</colgroup>`;
+  const guion = (v, dec) => (Math.abs(Number(v) || 0) < 0.0005 ? '-' : U.num(v, dec));
+
   V.cierre = async (cont, fecha) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { S.ir('cierres'); return; }
     if (!(await tablasListas())) { cont.innerHTML = '<h1>Arqueo general diario</h1>' + avisoMigracion; return; }
@@ -76,32 +100,120 @@
     datos.boletas = datos.boletas || {};
     const cerrado = x.cierre && x.cierre.estado === 'cerrado';
     const dis = cerrado ? 'disabled' : '';
-    const prodPorId = Object.fromEntries(S.cat.productos.map((p) => [p.id, p]));
+    const P = S.planilla;
     const calc0 = S.srv.calcularCierre(fecha, datos, x.arqueos, x.facturado);
-    const grupos = calc0.grupos;
+    const bloques = P.bloques(datos.mangueras, S.cat.productos, calc0.grupos);
+    const grupos = bloques.map((b) => b.grupo);
+    const corto = P.nombreCorto(S.cat.estacion && S.cat.estacion.nombre);
     const vInp = (v) => U.esc(v === null || v === undefined ? '' : v);
+    const prodPorId = Object.fromEntries(S.cat.productos.map((p) => [p.id, p]));
+    const arqLiquidos = x.arqueos.filter((a) => grupos.includes((prodPorId[a.producto_id] || {}).grupo_deposito));
+    const cortes = P.cortesDelDia(arqLiquidos);
+    const boleta = (g) => (datos.boletas[g] = datos.boletas[g] || {});
+    const inNum = (attrs, v, d = dis) => `<input class="xl-in" type="number" step="0.001" inputmode="decimal" ${attrs} value="${vInp(v)}" ${d}>`;
 
-    const tablaMangueras = (g) => {
-      const ms = datos.mangueras.map((m, i) => ({ ...m, i })).filter((m) => (prodPorId[m.producto_id] || {}).grupo_deposito === g);
-      return `<div class="tabla-scroll"><table class="tabla tabla-cierre"><thead><tr><th>Manguera</th><th>Inicio (0:00)</th><th>Final (0:00)</th><th class="num">Litros</th><th class="num">Monto</th></tr></thead><tbody>
-        ${ms.map((m) => `<tr><td>${U.esc(m.disp)}-${U.esc(m.lado)}</td>
-          <td><input type="number" step="0.001" inputmode="decimal" data-mi="${m.i}" data-mk="ini" value="${vInp(m.ini)}" ${dis}><small class="ayuda">${U.esc(m.origenIni || '')}</small></td>
-          <td><input type="number" step="0.001" inputmode="decimal" data-mi="${m.i}" data-mk="fin" value="${vInp(m.fin)}" ${dis}><small class="ayuda">${U.esc(m.origenFin || '')}</small></td>
-          <td class="num" data-r="ml-${m.i}"></td><td class="num" data-r="mm-${m.i}"></td></tr>`).join('')}
-        </tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num" data-r="tot-${g}"></td><td></td></tr></tfoot></table></div>`;
-    };
-    const tablaSalidas = (g) => {
-      const sal = (datos.salidas[g] = datos.salidas[g] || {});
-      const sug = calc0.porGrupo[g].sugerido;
-      return `<div class="fila-campos">${C.SALIDAS.map((k) => `<label class="campo"><span>${NOMBRE_SALIDA[k]} (L)</span>
-        <input type="number" step="0.001" min="0" inputmode="decimal" data-sg="${g}" data-sk="${k}" value="${vInp(sal[k] ?? 0)}" ${dis}>
-        ${sug[k] !== undefined ? `<small class="ayuda">Según arqueos: ${U.num(sug[k], 3)}</small>` : ''}</label>`).join('')}</div>
-        ${sug.vales > 0 ? `<p class="ayuda">Los operadores anotaron ${U.num(sug.vales, 3)} L en «vales / prepago». Repártelos en post pago o pago anticipado según corresponda.</p>` : ''}`;
-    };
+    // ---------- Hoja "Arq. General D." ----------
+    let a = '';
+    const A = (alto, celdas) => (a += filaXL(COLS_ARQ, alto, celdas));
+    A(18, { C: c('ARQ. GENERAL DIARIO', 'b c s11', { s: 2 }), E: c('FECHA:', 'b d s12'), F: c(U.fecha(fecha), 'b d t s14', { bg: 'FFFF99' }) });
+    bloques.forEach((bl, ib) => {
+      const F = P.BLOQUE[bl.grupo];
+      bl.disps.forEach((d, idx) => {
+        const lab = { A: c(F.disp + d.n, 'b', { s: 2, title: 'Dispenser ' + d.disp }) };
+        if (ib === 0 && idx === 0) lab.C = c('EE.SS. ' + U.esc(corto), 'c s11', { s: 3 });
+        A(16.5, lab);
+        if (idx === 0) A(18, { A: c(F.producto, 'b c t s11', { bg: F.cab, s: 2 }), C: c(F.inicio, 'b c t s12', { bg: F.cab }), D: c('FINAL', 'b c t s12', { bg: F.cab }), E: c('LITROS', 'b c t s12', { bg: F.cabLitros }), F: c('MONTO', 'b c t s12', { bg: F.cab }) });
+        const color = F.lecturas[idx % F.lecturas.length];
+        d.mangueras.forEach((m) => A(18, {
+          A: c(m.etiqueta, 'c t s12', { s: 2, title: `${m.disp}-${m.lado}` }),
+          C: c(inNum(`data-mi="${m.i}" data-mk="ini" title="${U.esc(m.origenIni || '')}"`, m.ini), 't s14 xc', { bg: color }),
+          D: c(inNum(`data-mi="${m.i}" data-mk="fin" title="${U.esc(m.origenFin || '')}"`, m.fin), 't s14 xc', { bg: color }),
+          E: c('', 'd t s14', { r: `ml-${m.i}` }), F: c('', 'd t s14', { r: `mm-${m.i}` }),
+        }));
+        A(18.75, { D: c(F.parcial + d.n, 'b d s11'), E: c('', 'b d s14 dd', { r: `pl-${bl.grupo}-${idx}` }), F: c('', 'b d s14 dd', { r: `pm-${bl.grupo}-${idx}` }),
+          G: idx === bl.disps.length - 1 ? c('DIF. PRECIO INT.', 's9 bl2') : null });
+      });
+      A(19.5, { D: c(F.total + bl.disps.map((d) => d.n).join('+'), 'b d s12'), E: c('', 'b d s14 dd', { bg: F.totalBg, r: `tl-${bl.grupo}` }),
+        F: c('', 'b d s14 dd', { bg: F.totalBg, r: `tm-${bl.grupo}` }), G: c('', 'b c s12 bl2', { r: `dif-${bl.grupo}`, title: 'Diferencial de precio internacional / referencial' }) });
+    });
+    // Salidas sin cobro
+    A(13.5, {});
+    const cabS = (t) => c(t, 'b c m s8 md w', { bg: 'FFFFCC' });
+    const filaCab = { A: c('PRODUCTO', 'b c m s9 md', { bg: 'FFFFCC' }), F: c('MONTO Bs.', 'b c m s9 md', { bg: 'FFFFCC' }) };
+    P.SALIDAS_ARQ.forEach((s, i) => (filaCab['BCDE'[i]] = cabS(s.t)));
+    P.SALIDAS_EXTRA.forEach((s, i) => (filaCab['GH'[i]] = cabS(s.t)));
+    A(30, filaCab);
+    bloques.forEach((bl) => {
+      const F = P.BLOQUE[bl.grupo];
+      const sal = (datos.salidas[bl.grupo] = datos.salidas[bl.grupo] || {});
+      const sug = calc0.porGrupo[bl.grupo].sugerido;
+      const celdaS = (s) => c(inNum(`min="0" data-sg="${bl.grupo}" data-sk="${s.k}" title="${sug[s.k] !== undefined ? 'Según arqueos: ' + U.num(sug[s.k], 3) + ' L' : ''}"`, sal[s.k] ?? 0), 't s12 xc');
+      const f = { A: c(F.corto, 't s12', { bg: F.salida }), F: c('', 'b d t s14', { bg: 'B9CDE5', r: `sm-${bl.grupo}` }) };
+      P.SALIDAS_ARQ.forEach((s, i) => (f['BCDE'[i]] = celdaS(s)));
+      P.SALIDAS_EXTRA.forEach((s, i) => (f['GH'[i]] = celdaS(s)));
+      A(18.75, f);
+    });
+    A(18.75, { D: c('TOTAL VENTA Bs.', 'b d s11', { s: 2 }), F: c('', 'b d md s14', { r: 'tot-venta' }) });
+    A(12.75, {});
+    A(15.75, { C: c('DIFERENCIA', 'd s12'), D: c('', 'd md s12', { r: 'dif-arq' }), E: c('DIFERENCIA ENTRE EFECTIVO CONTADO Y DEPÓSITOS', 'b s8 w', { s: 2 }) });
+    A(15.75, { C: c('ARQUEO PARA DEPOSITO AL BANCO', 'b c s9 bbm', { s: 3 }) });
+    A(13.5, { A: c('MONEDA Bs.', 'b c md', { bg: 'FFFF99', s: 3 }), D: c('CORTES Bs.', 'b c md', { bg: 'FFFF99' }), E: c('CANTIDAD Bs.', 'b c md', { bg: 'FFFF99' }), F: c('IMPORTE Bs.', 'b c md', { bg: 'FFFF99' }) });
+    S.DENOMS.forEach((d) => A(12.75, { A: c(d >= 10 ? 'BILLETES' : 'MONEDA', 't', { s: 3 }), D: c(U.num(d, 2), 'b d t'), E: c(U.entero(cortes[d]), 'd t'), F: c(U.num(cortes[d] * d, 2), 'd t') }));
+    A(18.75, { B: c('TOTAL DE ARQUEO DIARIO POR VENTA DE COMBUSTIBLES EN Bs.', 'b d', { s: 4 }), F: c(U.num(S.DENOMS.reduce((s, d) => s + cortes[d] * d, 0), 2), 'd md s14', { bg: 'FFFF00' }) });
+    A(13.7, {});
+    // Depósitos
+    A(30, { A: c('CONCEPTO', 'b c m s10 dd', { bg: 'FFFFCC', s: 3 }), D: c('FECHA DEP.', 'b c m s10 dd', { bg: 'FFFFCC' }), E: c('No. COMPROBANTE', 'b c m s10 dd', { bg: 'FFFFCC' }),
+      F: c('TOTAL DEPOSITOS', 'b c m s9 dd', { bg: 'FFFFCC' }), G: c('OTROS INGRESOS', 'b c m s8 w dd', { bg: 'FFFF00', title: 'Redondeo a favor (monto a depositar − monto)' }),
+      H: c('FECHA ATC', 'b c m w t cal'), I: c('MONTO ATC', 'b c m w t cal', { title: 'Cobros POS / tarjeta de los arqueos del día' }), J: c('FECHA DEP', 'b c m w t cal'), K: c('MONTO DEP', 'b c m w t cal') });
+    bloques.forEach((bl) => {
+      const F = P.BLOQUE[bl.grupo]; const bo = boleta(bl.grupo);
+      A(19.5, { A: c(F.deposito, 'b s11 dd', { s: 3 }),
+        D: c(`<input class="xl-in c" type="date" data-bg="${bl.grupo}" data-bk="fecha" value="${vInp(bo.fecha)}">`, 'b c dd xc s11'),
+        E: c(`<input class="xl-in c" data-bg="${bl.grupo}" data-bk="numero" value="${vInp(bo.numero)}" placeholder="N.º boleta">`, 'b c dd xc s11'),
+        F: c('', 'b d s14 dd', { bg: 'EBF1DE', r: `dep-${bl.grupo}` }), G: c('', 'b d s14 dd', { bg: 'FFFF99', r: `red-${bl.grupo}` }),
+        H: c(U.fecha(fecha), 'b c t'), I: c('', 'b d t', { r: `pos-${bl.grupo}` }), J: c('', 'b c t', { r: `fd-${bl.grupo}` }), K: c('', 'b d t', { r: `md-${bl.grupo}` }) });
+    });
+    A(21, { F: c('', 'b d s14 dd', { bg: 'FFFF00', r: 'tot-dep' }), I: c('', 'b c s14 dd', { s: 3, r: 'tot-atc' }) });
+    const hojaArq = `<table class="xl">${colgroup(P.ANCHOS_ARQ)}<tbody>${a}</tbody></table>`;
+
+    // ---------- Hoja "P. Financiera" (una fila por producto) ----------
+    let f = '';
+    const Fi = (alto, celdas) => (f += filaXL(COLS_FIN, alto, celdas));
+    Fi(25.5, { A: c(U.esc(P.nombreLargo(S.cat.estacion && S.cat.estacion.nombre)), 'b c m s20', { s: 18 }) });
+    Fi(15.75, { A: c('PLANILLA CORRESPONDIENTE AL MES DE', 'b d s12', { s: 11 }), L: c(P.mesDe(fecha), 'b s12', { s: 7 }) });
+    const sigla = bloques.length === 1 ? P.BLOQUE[bloques[0].grupo].sigla : 'D.O. / G.E.';
+    const cabF = {};
+    P.cabFinanciera(sigla).forEach((t, i) => (cabF[COLS_FIN[i]] = c(t, 'b i c m w t', { bg: i < 12 ? '93CDDD' : 'B9CDE5' })));
+    Fi(84, cabF);
+    const NUM3 = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'], NUM2 = ['L', 'M', 'P', 'S'];
+    bloques.forEach((bl) => {
+      const g = bl.grupo; const F = P.BLOQUE[g]; const bo = boleta(g);
+      const fila = { A: c(F.codigo, 't'), B: c(U.esc(corto), 't'), C: c(U.fecha(fecha).replace(/\/(\d{2})(\d{2})$/, '/$2'), 'c t'),
+        N: c('', 't', { r: `fin-N-${g}` }), O: c('', 'c t', { r: `fin-O-${g}` }),
+        Q: c(`<input class="xl-in" data-bg="${g}" data-bk="numero_intl" value="${vInp(bo.numero_intl)}">`, 't xc'),
+        R: c(`<input class="xl-in c" type="date" data-bg="${g}" data-bk="fecha_intl" value="${vInp(bo.fecha_intl)}">`, 't xc') };
+      [...NUM3, ...NUM2].forEach((col) => (fila[col] = c('', 'd t', { r: `fin-${col}-${g}` })));
+      Fi(15, fila);
+    });
+    const tot = { A: c('TOTALES', 'b t', { s: 3, bg: 'D9D9D9' }) };
+    [...NUM3, ...NUM2, 'N', 'O', 'Q', 'R'].forEach((col) => (tot[col] = c('', 'b d t', { bg: 'D9D9D9', r: NUM3.includes(col) || NUM2.includes(col) ? `fin-${col}-tot` : undefined })));
+    if (bloques.length > 1) Fi(15, tot);
+    const hojaFin = `<table class="xl fin">${colgroup(P.ANCHOS_FIN)}<tbody>${f}</tbody></table>`;
+
+    // ---------- Cuadre IVA ----------
+    const hojaIva = `<table class="xl">${colgroup([16, 22, 22, 22, 16])}<tbody>
+      ${filaXL('ABCDE'.split(''), 30, { A: c('PRODUCTO', 'b c m md', { bg: 'FFFFCC' }), B: c('FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'b c m w md', { bg: 'FFFFCC' }), C: c('EFECTIVO DEPOSITADO A PRECIO NACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), D: c('EFECTIVO DEPOSITADO POR PRECIO INTERNACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), E: c('DIFERENCIA', 'b c m md', { bg: 'FFFFCC' }) })}
+      ${bloques.map((bl) => filaXL('ABCDE'.split(''), 18, { A: c(P.BLOQUE[bl.grupo].corto, 'b t s11', { bg: P.BLOQUE[bl.grupo].salida }), B: c('', 'd t s11', { r: `iva-f-${bl.grupo}` }), C: c('', 'd t s11', { r: `iva-m-${bl.grupo}` }), D: c('', 'd t s11', { r: `iva-p-${bl.grupo}` }), E: c('', 'b d t s11', { r: `iva-d-${bl.grupo}` }) })).join('')}
+      </tbody></table>
+      <p class="ayuda">Diferencia = facturado − depositado a precio nacional − depositado por precio internacional. Debe dar 0.</p>`;
 
     const pendientesHtml = x.pendientes.length ? `<div class="aviso amarillo"><b>Hay ${x.pendientes.length} arqueo(s) de este día sin revisar.</b> El POS y las sugerencias pueden cambiar.
-      <details><summary>Ver cuáles</summary>${x.pendientes.map((a) => `${U.esc(a.turno)} · ${U.esc(S.srv.nombreProducto(a.producto_id))} · ${U.esc(a.operador_nombre)} (${S.ESTADOS[a.estado].t})`).join('<br>')}</details></div>` : '';
+      <details><summary>Ver cuáles</summary>${x.pendientes.map((q) => `${U.esc(q.turno)} · ${U.esc(S.srv.nombreProducto(q.producto_id))} · ${U.esc(q.operador_nombre)} (${S.ESTADOS[q.estado].t})`).join('<br>')}</details></div>` : '';
     const ventasHtml = x.ventas.length ? `<p class="ayuda">Libro de ventas importado: ${x.ventas.map((v) => `${nombreGrupo(v.grupo)} ${U.bs(v.importe)} (${v.facturas} facturas)`).join(' · ')}.</p>` : '<div class="aviso azul">Todavía no se importó el libro de ventas de este día. Puedes cerrar igual, pero sin el cuadre con lo facturado.</div>';
+    const sugerencias = bloques.map((bl) => { const s = calc0.porGrupo[bl.grupo].sugerido; const partes = [];
+      if (s.calibracion) partes.push(`calibración ${U.num(s.calibracion, 3)}`); if (s.muestras) partes.push(`muestras ANH ${U.num(s.muestras, 3)}`);
+      if (s.consumo) partes.push(`consumo propio ${U.num(s.consumo, 3)}`); if (s.vales) partes.push(`vales / prepago ${U.num(s.vales, 3)} (repártelos en post pago o pre pago)`);
+      return partes.length ? `${nombreGrupo(bl.grupo)}: ${partes.join(', ')} L` : ''; }).filter(Boolean);
 
     cont.innerHTML = `
       <div class="titulo-pag"><h1>Arqueo general diario · ${U.fecha(fecha)}</h1>
@@ -110,15 +222,16 @@
         · ${x.arqueos.length} arqueo(s) del día</p>
       ${pendientesHtml}${ventasHtml}
       <div class="acciones"><label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label></div>
-      ${grupos.map((g) => `<section class="tarjeta"><h2>${U.esc(nombreGrupo(g))} <small>· precio ${U.bs(calc0.porGrupo[g].precio)}</small></h2>
-        <h3>Lecturas de las 0:00</h3>${tablaMangueras(g)}
-        <h3>Salidas sin cobro (litros)</h3>${tablaSalidas(g)}
-        <div data-r="res-${g}"></div>
-        <div class="fila-campos"><label class="campo"><span>N.º de depósito (boleta)</span><input data-bg="${g}" data-bk="numero" value="${vInp((datos.boletas[g] || {}).numero)}"></label>
-          <label class="campo"><span>Fecha del depósito</span><input type="date" data-bg="${g}" data-bk="fecha" value="${vInp((datos.boletas[g] || {}).fecha)}"></label></div>
-      </section>`).join('')}
-      <section class="tarjeta"><h2>Resumen del día</h2><div data-r="resumen"></div>
-        <div class="aviso amarillo" data-r="avisos" hidden></div><div class="aviso rojo" data-r="errores" hidden></div>
+      <p class="ayuda">Escribe en las casillas de color las lecturas de las 0:00 de cada manguera y, abajo, las salidas sin cobro en litros. Toca o pasa el mouse sobre una lectura para ver de dónde salió.${sugerencias.length ? '<br>Según los arqueos de los operadores: ' + U.esc(sugerencias.join(' · ')) + '.' : ''}</p>
+      <div class="libro-xl">
+        <div class="pestanas-xl" role="tablist">
+          <button type="button" class="activa" data-hoja="arq">Arq. General D.</button><button type="button" data-hoja="fin">P. Financiera</button><button type="button" data-hoja="iva">Cuadre IVA</button>
+        </div>
+        <div class="hoja-xl" data-hoja-c="arq">${hojaArq}</div>
+        <div class="hoja-xl" data-hoja-c="fin" hidden>${hojaFin}</div>
+        <div class="hoja-xl" data-hoja-c="iva" hidden>${hojaIva}</div>
+      </div>
+      <section class="tarjeta"><div class="aviso amarillo" data-r="avisos" hidden></div><div class="aviso rojo" data-r="errores" hidden></div>
         <label class="campo"><span>Observación</span><textarea rows="2" id="obs">${U.esc((x.cierre && x.cierre.observacion) || '')}</textarea></label>
         <div class="acciones">
           ${cerrado ? '<button id="guardar-boletas" class="primario">Guardar boletas y observación</button><button id="reabrir" class="peligro">Reabrir el día</button>'
@@ -128,44 +241,50 @@
 
     const $ = (s) => cont.querySelector(s);
     const $$ = (s) => Array.from(cont.querySelectorAll(s));
+    $$('.pestanas-xl button').forEach((bt) => (bt.onclick = () => {
+      $$('.pestanas-xl button').forEach((o) => o.classList.toggle('activa', o === bt));
+      $$('[data-hoja-c]').forEach((h) => (h.hidden = h.dataset.hojaC !== bt.dataset.hoja));
+    }));
     function leer() {
       $$('[data-mi]').forEach((el) => (datos.mangueras[Number(el.dataset.mi)][el.dataset.mk] = el.value));
       $$('[data-sg]').forEach((el) => ((datos.salidas[el.dataset.sg] = datos.salidas[el.dataset.sg] || {})[el.dataset.sk] = el.value === '' ? 0 : C.n(el.value)));
-      $$('[data-bg]').forEach((el) => ((datos.boletas[el.dataset.bg] = datos.boletas[el.dataset.bg] || {})[el.dataset.bk] = el.value.trim()));
+      $$('[data-bg]').forEach((el) => (boleta(el.dataset.bg)[el.dataset.bk] = el.value.trim()));
       return datos;
     }
+    const pon = (r, txt, cls) => { const el = $(`[data-r="${r}"]`); if (!el) return; el.textContent = txt; el.classList.remove('mal', 'bien'); if (cls) el.classList.add(cls); };
     function pintar() {
       const r = S.srv.calcularCierre(fecha, leer(), x.arqueos, x.facturado);
       r.mangueras.forEach((m, i) => {
-        const l = $(`[data-r="ml-${i}"]`), mo = $(`[data-r="mm-${i}"]`);
-        if (l) { l.textContent = m.invalida ? '⚠ Final menor' : m.completa ? U.num(m.litros, 3) : '—'; l.classList.toggle('mal', m.invalida); }
-        if (mo) mo.textContent = m.completa ? U.bs(m.monto) : '—';
+        pon(`ml-${i}`, m.invalida ? '⚠ Final menor' : m.completa ? U.num(m.litros, 3) : '', m.invalida ? 'mal' : '');
+        pon(`mm-${i}`, m.completa ? U.num(m.monto, 2) : '');
       });
-      r.grupos.forEach((g) => {
-        const p = r.porGrupo[g];
-        const t = $(`[data-r="tot-${g}"]`); if (t) t.textContent = U.num(p.total, 3);
-        const fila = (a, b, cls = '') => `<div class="${cls}"><span>${a}</span><b>${b}</b></div>`;
-        $(`[data-r="res-${g}"]`).innerHTML = `<div class="lectura-resumen">
-          ${fila('Volumen total', U.num(p.total, 3) + ' L')}
-          ${fila('Salidas sin cobro', U.num(p.totalSalidas, 3) + ' L')}
-          ${fila('Volumen vendido', U.num(p.vendido, 3) + ' L')}
-          ${fila('Monto (vendido × precio)', U.bs(p.monto))}
-          ${fila('Monto a depositar <small>(redondeado a 0,10 · ' + U.bs(p.redondeo) + ')</small>', U.bs(p.deposito), 'destacado')}
-          ${fila('Diferencial precio internacional / referencial', U.bs(p.diferencial))}
-          ${fila('Cobros POS (se restan del efectivo)', U.bs(p.pos))}
-          ${fila('Efectivo a depositar', U.bs(p.efectivo))}
-          ${p.facturado != null ? fila('Facturado según libro de ventas', U.bs(p.facturado)) + fila('Diferencia (facturado − depósito − diferencial)', U.bs(p.difIva), Math.abs(p.difIva) >= 0.01 ? 'mal' : 'bien') : ''}
-        </div>`;
+      let totVenta = 0, totDep = 0, totPos = 0, totEfe = 0;
+      const sumFin = {};
+      bloques.forEach((bl) => {
+        const g = bl.grupo; const p = r.porGrupo[g]; if (!p) return;
+        bl.disps.forEach((d, idx) => {
+          const ms = d.mangueras.map((m) => r.mangueras[m.i]).filter(Boolean);
+          pon(`pl-${g}-${idx}`, U.num(ms.reduce((s, m) => s + m.litros, 0), 3));
+          pon(`pm-${g}-${idx}`, U.num(ms.reduce((s, m) => s + m.monto, 0), 2));
+        });
+        pon(`tl-${g}`, U.num(p.total, 3)); pon(`tm-${g}`, U.num(C.r2(p.total * p.precio), 2));
+        pon(`dif-${g}`, guion(p.diferencial, 2));
+        pon(`sm-${g}`, U.num(C.r2(p.totalSalidas * p.precio), 2));
+        const bo = boleta(g);
+        pon(`dep-${g}`, U.num(p.deposito, 2)); pon(`red-${g}`, guion(p.redondeo, 2));
+        pon(`pos-${g}`, guion(p.pos, 2)); pon(`fd-${g}`, bo.fecha ? U.fecha(bo.fecha) : '-'); pon(`md-${g}`, U.num(p.efectivo, 2));
+        totVenta += p.monto; totDep += p.deposito; totPos += p.pos; totEfe += p.efectivo;
+        const vals = { D: p.total, E: p.salidas.calibracion, F: p.salidas.muestras, G: p.salidas.consumo, H: p.salidas.post_pago, I: p.salidas.anticipado, J: p.salidas.instructivo, K: p.vendido, L: p.monto, M: p.deposito, P: p.diferencial, S: p.redondeo };
+        Object.entries(vals).forEach(([col, v]) => { pon(`fin-${col}-${g}`, guion(v, 'LMPSH'.includes(col) ? 2 : 3)); sumFin[col] = (sumFin[col] || 0) + (Number(v) || 0); });
+        pon(`fin-N-${g}`, bo.numero || ''); pon(`fin-O-${g}`, bo.fecha ? U.fecha(bo.fecha) : '-');
+        pon(`iva-f-${g}`, p.facturado == null ? 'Sin importar' : U.num(p.facturado, 2)); pon(`iva-m-${g}`, U.num(p.deposito, 2)); pon(`iva-p-${g}`, guion(p.diferencial, 2));
+        pon(`iva-d-${g}`, p.difIva == null ? '—' : U.num(p.difIva, 2), p.difIva == null ? '' : Math.abs(p.difIva) >= 0.01 ? 'mal' : 'bien');
       });
-      $('[data-r="resumen"]').innerHTML = U.tabla([
-        { t: 'Producto', f: (g) => U.esc(nombreGrupo(g)) },
-        { t: 'Vendido (L)', num: 1, f: (g) => U.num(r.porGrupo[g].vendido, 3) },
-        { t: 'A depositar', num: 1, f: (g) => U.bs(r.porGrupo[g].deposito) },
-        { t: 'Diferencial', num: 1, f: (g) => U.bs(r.porGrupo[g].diferencial) },
-        { t: 'POS', num: 1, f: (g) => U.bs(r.porGrupo[g].pos) },
-        { t: 'Efectivo', num: 1, f: (g) => U.bs(r.porGrupo[g].efectivo) },
-        { t: 'Cuadre', f: (g) => (r.porGrupo[g].difIva == null ? '—' : Math.abs(r.porGrupo[g].difIva) >= 0.01 ? `<span class="etiqueta rojo">${U.bs(r.porGrupo[g].difIva)}</span>` : '<span class="etiqueta verde">Cuadra</span>') },
-      ], r.grupos, { pie: ['Total', '', U.bs(r.totales.deposito), U.bs(r.totales.diferencial), U.bs(r.totales.pos), U.bs(r.totales.efectivo), ''] });
+      Object.entries(sumFin).forEach(([col, v]) => pon(`fin-${col}-tot`, guion(v, 'LMPSH'.includes(col) ? 2 : 3)));
+      pon('tot-venta', U.num(totVenta, 2)); pon('tot-dep', U.num(totDep, 2)); pon('tot-atc', U.num(totPos + totEfe, 2));
+      const contado = S.DENOMS.reduce((s, d) => s + cortes[d] * d, 0);
+      const difArq = C.r2(contado - totEfe);
+      pon('dif-arq', U.num(difArq, 2), Math.abs(difArq) >= 0.01 ? 'mal' : 'bien');
       const v = C.validarCierre(r);
       const av = $('[data-r="avisos"]'), er = $('[data-r="errores"]');
       av.hidden = !v.avisos.length; av.innerHTML = v.avisos.map(U.esc).join('<br>');
@@ -194,7 +313,7 @@
       const motivo = await U.pedirTexto('Reabrir el día', 'Motivo (queda en la auditoría)');
       if (motivo) guardar('borrador', 'Día reabierto: ' + motivo);
     });
-    b('exp-dia', () => S.exportarCierresExcel(`SAES_arqueo_general_${fecha}.xlsx`, [x.cierre], S.cat.productos, S.cat.estacion.nombre));
+    b('exp-dia', () => S.exportarCierresExcel(`SAES_arqueo_general_${fecha}.xlsx`, [x.cierre], S.cat.productos, S.cat.estacion.nombre, { [fecha]: arqLiquidos }));
     U.$('#libro', cont).onchange = async (e) => { if (await importarLibro(e.target)) S.mostrar(); };
   };
 })();

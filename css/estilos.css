@@ -351,3 +351,34 @@ dialog.dialogo form { padding: 20px; }
 /* Arqueo general diario: lecturas de las 0:00 */
 .tabla-cierre input { min-width: 8.5em; width: 100%; }
 .tabla-cierre small.ayuda { display: block; margin-top: 2px; }
+
+/* Arqueo general diario con el formato de la planilla Excel */
+.libro-xl { margin: 12px 0 16px; border: 1px solid #b7b7b7; background: #fff; box-shadow: var(--sombra); }
+.pestanas-xl { display: flex; gap: 2px; background: #e6e6e6; border-bottom: 1px solid #b7b7b7; padding: 4px 6px 0; overflow-x: auto; }
+.pestanas-xl button { min-height: 30px; padding: 4px 14px; border-radius: 0; border: 1px solid #b7b7b7; border-bottom: none; background: #f3f3f3; font-weight: 500; font-size: .88rem; color: #333; white-space: nowrap; }
+.pestanas-xl button.activa { background: #fff; color: #217346; font-weight: 700; border-bottom: 2px solid #217346; }
+.hoja-xl { overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 10px; }
+.xl { border-collapse: collapse; table-layout: fixed; font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; background: #fff; line-height: 1.15; }
+.xl.fin { font-family: Cambria, Georgia, "Times New Roman", serif; }
+.xl td { padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; border: 1px solid transparent; }
+.xl.fin td { border: 1px solid #000; }
+.xl.fin tr:nth-child(-n+2) td { border-color: transparent; }
+.xl .b { font-weight: bold; } .xl .i { font-style: italic; } .xl .c { text-align: center; } .xl .d { text-align: right; } .xl .m { vertical-align: middle; }
+.xl .w { white-space: normal; overflow-wrap: normal; word-break: normal; }
+.xl .s8 { font-size: 8pt; } .xl .s9 { font-size: 9pt; } .xl .s11 { font-size: 11pt; } .xl .s12 { font-size: 12pt; } .xl .s14 { font-size: 14pt; } .xl .s20 { font-size: 20pt; }
+.xl .cal { font-family: Calibri, Carlito, Arial, sans-serif; }
+.xl td.t { border: 1px solid #000; }
+.xl td.md { border: 2px solid #000; }
+.xl td.dd { border: 3px double #000; }
+.xl td.bl2 { border-left: 3px double #000; }
+.xl td.bbm { border-bottom: 2px solid #000; }
+.xl td.xc { padding: 0; }
+.xl td.mal { color: #c00000; font-weight: bold; background: #ffd7d7 !important; }
+.xl td.bien { color: #006100; background: #c6efce !important; }
+.xl-in { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; background: transparent; font: inherit; color: inherit; text-align: right; padding: 1px 4px; }
+.xl-in.c { text-align: center; }
+.xl-in:focus { outline: 2px solid #217346; outline-offset: -2px; background: rgba(255, 255, 255, .55); }
+.xl-in:disabled { color: inherit; opacity: 1; -webkit-text-fill-color: #000; }
+.xl-in::-webkit-outer-spin-button, .xl-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.xl-in[type=number] { -moz-appearance: textfield; appearance: textfield; }
+@media (max-width: 700px) { .hoja-xl { padding: 6px; } }
