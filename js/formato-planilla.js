@@ -23,6 +23,17 @@
   ];
   P.SALIDAS_EXTRA = [{ k: 'muestras', t: 'MUESTRAS ANH' }, { k: 'instructivo', t: 'INSTRUCTIVO' }];
 
+  // Hoja "SALIDAS Y RETORNOS": columnas por producto (los totales L-N y X-Z van en orden GNV, diésel, gasolina como en la planilla)
+  P.SYR = {
+    diesel: { cal: 'C', ver: 'F', emp: 'I', totR: 'M', mue: 'R', con: 'U', totS: 'Y', bg: 'B8CCE4', t: 'DIESEL' },
+    gasolina: { cal: 'D', ver: 'G', emp: 'J', totR: 'N', mue: 'S', con: 'V', totS: 'Z', bg: 'E6B9B8', t: 'GASOLINA' },
+    gnv: { cal: 'E', ver: 'H', emp: 'K', totR: 'L', mue: 'T', con: 'W', totS: 'X', bg: 'DCFBA3', t: 'GNV' },
+  };
+  P.ANCHOS_SYR = [10.43, 5.14, 8.14, 9.71, 9, 7.57, 9.43, 8.71, 7.29, 8.71, 7.86, 8.71, 8, 8.57, 1.29, 12.86, 23, 6, 7, 6.71, 11, 10.57, 8.86, 8.86, 9.14, 10.71];
+  // Fila 9 de la hoja: producto de cada columna C a Z
+  P.SYR_FILA9 = { C: 'diesel', D: 'gasolina', E: 'gnv', F: 'diesel', G: 'gasolina', H: 'gnv', I: 'diesel', J: 'gasolina', K: 'gnv', L: 'gnv', M: 'diesel', N: 'gasolina',
+    R: 'diesel', S: 'gasolina', T: 'gnv', U: 'diesel', V: 'gasolina', W: 'gnv', X: 'gnv', Y: 'diesel', Z: 'gasolina' };
+
   // Encabezados de la fila 6 de "P. Financiera" (columnas A a S)
   P.cabFinanciera = (sigla) => ['Producto', 'Estación de Servicio', 'Fecha',
     `Volumen de ${sigla} total dispensado  (litros según mitters)`, 'Volumen dispensado por calibración (Con retorno a tanque)',
@@ -56,6 +67,11 @@
       return { grupo: g, disps };
     }).filter((b) => b.disps.length);
   };
+
+  /* Encabezado de depósitos como en la planilla: "DEPOSITO A REALIZAR BANCO UNION S.A. No. Cta:  LIQUIDO  1-14353887".
+     Las cuentas se leen de Configuración (estacion.cuentas), no del código. Solo las de precio nacional. */
+  P.textosCuentas = (estacion) => ((estacion && estacion.cuentas) || []).filter((c) => (c.tipo || 'nacional') === 'nacional' && c.numero)
+    .map((c) => `DEPOSITO A REALIZAR${c.banco ? ' ' + c.banco : ''} No. Cta:  ${c.nombre || ''}  ${c.numero}`.replace(/\s+$/, ''));
 
   // Suma los billetes y monedas contados en los arqueos del día (como "ARQ. CAJA" de la planilla)
   P.cortesDelDia = (arqueos) => {
