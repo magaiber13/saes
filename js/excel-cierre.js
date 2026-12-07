@@ -4,7 +4,7 @@
                          parciales, total por producto, salidas sin cobro, arqueo de billetes y depósitos.
    - "P. Financiera DO/GE/GNV": encabezados de la fila 6 y una fila por día desde la fila 7 (columnas A a S),
                          con K, L, M y S como fórmulas y el volumen total enlazado al Arq. General.
-   - "Cuadre IVA":       facturado (libro de ventas de Hydra) − depositado a precio nacional − precio internacional = 0.
+   - "Cuadre IVA":       facturado (libro de ventas de Hydra) − venta sin restar post pago (columna U «Cuadre IVA») − precio internacional = 0.
    Cada fórmula lleva su valor calculado, así el archivo se ve bien aunque Excel no recalcule.
    Usa la librería xlsx-js-style (SheetJS con estilos). */
 (function () {
@@ -308,7 +308,7 @@
     grupos.forEach((g, i) => {
       const c0 = 1 + i * 4;
       iv.celda(1, c0, P.BLOQUE[g].financiera, 'b c md', { bg: P.BLOQUE[g].salida, s: 4 });
-      ['FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'DEPOSITADO A PRECIO NACIONAL (Bs)', 'PRECIO INTERNACIONAL (Bs)', 'DIFERENCIA'].forEach((t, j) => iv.celda(2, c0 + j, t, 'b c m w md', { bg: 'FFFFCC' }));
+      ['FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'VENTA SIN RESTAR POST PAGO (Bs)', 'PRECIO INTERNACIONAL (Bs)', 'DIFERENCIA'].forEach((t, j) => iv.celda(2, c0 + j, t, 'b c m w md', { bg: 'FFFFCC' }));
     });
     let fi = 3;
     cierres.forEach((cz) => {
@@ -318,7 +318,7 @@
         if (!x || !rf) { for (let j = 0; j < 4; j++) iv.celda(fi, c0 + j, '', 't'); return; }
         const nf = hojaRef(nombreFin(g));
         if (x.facturado != null) iv.celda(fi, c0, C.n(x.facturado), 't', { nf: NF2 }); else iv.celda(fi, c0, 'sin importar', 'c t');
-        iv.celda(fi, c0 + 1, { f: `${nf}!M${rf}`, v: x.deposito }, 't', { nf: NF2 });
+        iv.celda(fi, c0 + 1, { f: `${nf}!U${rf}`, v: x.ventaIva }, 't', { nf: NF2 });
         iv.celda(fi, c0 + 2, { f: `${nf}!P${rf}`, v: x.diferencial }, 't', { nf: NF2 });
         if (x.facturado != null) {
           const ok = Math.abs(C.n(x.difIva)) < 0.01;

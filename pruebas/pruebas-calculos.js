@@ -117,7 +117,7 @@ const cie = C.calcularCierre({
   salidas: { gasolina: { calibracion: '10', muestras: '1', consumo: '5', post_pago: '20', anticipado: '4', instructivo: '0' } },
   precios: { diesel: { nac: 17.95, intl: 17.95, ref: 17.95 }, gasolina: { nac: 6.96, intl: 8.68 } },
   arqueos: [{ producto_id: 'ge1', pos: 100, calculo: { intl: 50 } }, { producto_id: 'ge2', pos: 20.5, calculo: { intl: 0 } }],
-  facturado: { diesel: 89718.1, gasolina: 7546.4 },
+  facturado: { diesel: 89718.08, gasolina: 7546.4 },
 });
 const cd = cie.porGrupo.diesel, cg = cie.porGrupo.gasolina;
 igual('Cierre DO: volumen total', cd.total, 4998.222);
@@ -132,11 +132,12 @@ igual('Cierre GE: depósito M', cg.deposito, 7377.6);
 igual('Cierre GE: diferencial internacional', cg.diferencial, 86);
 igual('Cierre GE: POS del día', cg.pos, 120.5);
 igual('Cierre GE: efectivo a depositar', cg.efectivo, 7257.1);
-igual('Cierre GE: diferencia con el libro de ventas', cg.difIva, 82.8);
+igual('Cierre GE: venta para el cuadre IVA = L + post pago (columna U)', cg.ventaIva, 7516.8);
+igual('Cierre GE: diferencia con el libro de ventas', cg.difIva, -56.4);
 verdad('Cierre: GLP no entra en P. Financiera', !cie.porGrupo.glp);
 const vc = C.validarCierre(cie);
 verdad('Cierre: sin errores con lecturas completas', vc.errores.length === 0);
-verdad('Cierre: avisa la diferencia con el libro de ventas', vc.avisos.length === 1 && /82,80/.test(vc.avisos[0]));
+verdad('Cierre: avisa la diferencia con el libro de ventas', vc.avisos.length === 1 && /56,40/.test(vc.avisos[0]));
 const cie2 = C.calcularCierre({ productos: prodsC, mangueras: [{ producto_id: 'diesel', disp: 'D1', lado: 'A', ini: '1000', fin: '' }], precios: { diesel: { nac: 17.95 } } });
 verdad('Cierre: lecturas incompletas impiden cerrar', C.validarCierre(cie2).errores.length > 0);
 verdad('Cierre: sin libro de ventas solo avisa', C.validarCierre(cie2).avisos.some((a) => /libro de ventas/.test(a)));

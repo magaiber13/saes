@@ -202,10 +202,10 @@
 
     // ---------- Cuadre IVA ----------
     const hojaIva = `<table class="xl">${colgroup([16, 22, 22, 22, 16])}<tbody>
-      ${filaXL('ABCDE'.split(''), 30, { A: c('PRODUCTO', 'b c m md', { bg: 'FFFFCC' }), B: c('FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'b c m w md', { bg: 'FFFFCC' }), C: c('EFECTIVO DEPOSITADO A PRECIO NACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), D: c('EFECTIVO DEPOSITADO POR PRECIO INTERNACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), E: c('DIFERENCIA', 'b c m md', { bg: 'FFFFCC' }) })}
+      ${filaXL('ABCDE'.split(''), 30, { A: c('PRODUCTO', 'b c m md', { bg: 'FFFFCC' }), B: c('FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'b c m w md', { bg: 'FFFFCC' }), C: c('VENTA SEGÚN P. FINANCIERA, SIN RESTAR POST PAGO (Bs)', 'b c m w md', { bg: 'FFFFCC' }), D: c('EFECTIVO DEPOSITADO POR PRECIO INTERNACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), E: c('DIFERENCIA', 'b c m md', { bg: 'FFFFCC' }) })}
       ${bloques.map((bl) => filaXL('ABCDE'.split(''), 18, { A: c(P.BLOQUE[bl.grupo].corto, 'b t s11', { bg: P.BLOQUE[bl.grupo].salida }), B: c('', 'd t s11', { r: `iva-f-${bl.grupo}` }), C: c('', 'd t s11', { r: `iva-m-${bl.grupo}` }), D: c('', 'd t s11', { r: `iva-p-${bl.grupo}` }), E: c('', 'b d t s11', { r: `iva-d-${bl.grupo}` }) })).join('')}
       </tbody></table>
-      <p class="ayuda">Diferencia = facturado − depositado a precio nacional − depositado por precio internacional. Debe dar 0.</p>`;
+      <p class="ayuda">Diferencia = facturado − venta (total efectivo de P. Financiera más el post pago, que también se factura) − depositado por precio internacional. Es la columna «Cuadre IVA» de la planilla y debe dar 0.</p>`;
 
     const pendientesHtml = x.pendientes.length ? `<div class="aviso amarillo"><b>Hay ${x.pendientes.length} arqueo(s) de este día sin revisar.</b> El POS y las sugerencias pueden cambiar.
       <details><summary>Ver cuáles</summary>${x.pendientes.map((q) => `${U.esc(q.turno)} · ${U.esc(S.srv.nombreProducto(q.producto_id))} · ${U.esc(q.operador_nombre)} (${S.ESTADOS[q.estado].t})`).join('<br>')}</details></div>` : '';
@@ -277,7 +277,7 @@
         const vals = { D: p.total, E: p.salidas.calibracion, F: p.salidas.muestras, G: p.salidas.consumo, H: p.salidas.post_pago, I: p.salidas.anticipado, J: p.salidas.instructivo, K: p.vendido, L: p.monto, M: p.deposito, P: p.diferencial, S: p.redondeo };
         Object.entries(vals).forEach(([col, v]) => { pon(`fin-${col}-${g}`, guion(v, 'LMPSH'.includes(col) ? 2 : 3)); sumFin[col] = (sumFin[col] || 0) + (Number(v) || 0); });
         pon(`fin-N-${g}`, bo.numero || ''); pon(`fin-O-${g}`, bo.fecha ? U.fecha(bo.fecha) : '-');
-        pon(`iva-f-${g}`, p.facturado == null ? 'Sin importar' : U.num(p.facturado, 2)); pon(`iva-m-${g}`, U.num(p.deposito, 2)); pon(`iva-p-${g}`, guion(p.diferencial, 2));
+        pon(`iva-f-${g}`, p.facturado == null ? 'Sin importar' : U.num(p.facturado, 2)); pon(`iva-m-${g}`, U.num(p.ventaIva, 2)); pon(`iva-p-${g}`, guion(p.diferencial, 2));
         pon(`iva-d-${g}`, p.difIva == null ? '—' : U.num(p.difIva, 2), p.difIva == null ? '' : Math.abs(p.difIva) >= 0.01 ? 'mal' : 'bien');
       });
       Object.entries(sumFin).forEach(([col, v]) => pon(`fin-${col}-tot`, guion(v, 'LMPSH'.includes(col) ? 2 : 3)));
