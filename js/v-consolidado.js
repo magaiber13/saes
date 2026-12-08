@@ -12,7 +12,7 @@
     { id: 'ro', t: 'RO Int.', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio internacional: código, número, fecha, «Recibimos de», la suma, el banco y el detalle por producto (litros × Bs/L).' },
     { id: 'ejemplo', t: 'ejemplo', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio nacional, con las cuentas donde se deposita y el precio del día.' },
     { id: 'arq', t: 'Arq. General D.', listo: true },
-    { id: 'analitico', t: 'ANALITICO', paso: 2, d: 'Analítico de ventas de cada día: volumen e importe en Bs de diésel, gasolina y GNV, y el total.' },
+    { id: 'analitico', t: 'ANALITICO', listo: true },
     { id: 'arqcaja', t: 'ARQ. CAJA', paso: 2, d: 'Arqueo de caja de cada día con billetes y monedas en cuatro columnas: ventas nacionales e internacionales de líquidos y de GNV.' },
     { id: 'vta', t: 'VTA. PREC. INT.', color: 'FFFF00', listo: true },
     { id: 'postpagos', t: 'POST PAGOS', paso: 4, d: 'Lista de retiros con post pago (cliente, litros, institución, factura) y el cuadre del día contra el libro IVA.' },
@@ -455,6 +455,65 @@
         <p class="ayuda">Montos en Bs con el precio nacional de cada día. «Pagos anticipados» incluye los pre pagos con instructivo de la DNES. La fecha de ATC es la del día de los cobros con tarjeta. Las columnas de la hoja oculta «Arq. de Caja» no se usan.</p>` };
     }
 
+    // ---------- ANALITICO: analítico de ventas acumulado hasta un día ----------
+    function hojaAnalitico(hasta) {
+      const COLS = 'ABCDEFGH'.split('');
+      const ultimo = conCierre.length ? conCierre[conCierre.length - 1] : dias[0];
+      const tope = hasta && dias.includes(hasta) ? hasta : ultimo;
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      R(20.25, { A: c(U.esc(P.nombreLargo(estNombre)), 'b c s16', { s: 8 }) });
+      R(18, { A: c('ANALÍTICO DE VENTAS', 'b c s14', { s: 8 }) });
+      R(16.5, { A: c(tituloMes, 'b c s12', { s: 8 }) });
+      const ca = (t, k) => c(t, 'b c md' + (k || ''), { bg: 'FFCC00' });
+      R(13.5, { A: ca('FECHA', ' m'), B: ca('VOLUMEN '), C: ca('IMPORTE '), D: ca('VOLUMEN '), E: ca('IMPORTE '), F: ca('VOLUMEN '), G: ca('IMPORTE '), H: ca('IMPORTE ') });
+      R(13.5, { A: ca(''), B: ca('DIESEL'), C: ca('EN Bs. '), D: ca('GASOLINA'), E: ca('EN Bs. '), F: ca('GNV'), G: ca('EN Bs. '), H: ca('TOTAL') });
+      const G3 = ['diesel', 'gasolina', 'gnv'];
+      const tot = { vol: [0, 0, 0], bs: [0, 0, 0] };
+      const sal = { co: [[0, 0, 0], [0, 0, 0]], an: [[0, 0, 0], [0, 0, 0]], po: [[0, 0, 0], [0, 0, 0]], pr: [[0, 0, 0], [0, 0, 0]] };
+      const Y = 'FFFF99';
+      dias.forEach((f) => {
+        const fila = { A: c(U.fecha(f), 'b c t gar', { bg: 'FFFFCC' }) };
+        const d = f <= tope ? dia[f] : null;
+        let suma = 0;
+        G3.forEach((g, i) => {
+          const p = d && d.calc.porGrupo[g];
+          const vol = p ? C.n(p.total) : 0, pr = p ? C.n(p.precio) : 0, bs = C.r2(vol * pr);
+          fila['BDF'[i]] = c(d ? num(vol, 3) : '-', 'd t', { bg: Y }); fila['CEG'[i]] = c(d ? num(bs, 2) : '-', 'd t', { bg: Y });
+          tot.vol[i] += vol; tot.bs[i] += bs; suma += bs;
+          if (p) {
+            const s = p.salidas || {};
+            const l = { co: C.n(s.muestras) + C.n(s.consumo), an: C.n(s.anticipado) + C.n(s.instructivo), po: C.n(s.post_pago), pr: C.n(s.calibracion) + C.n(s.verificacion) + C.n(s.empresas) };
+            Object.keys(l).forEach((k) => { sal[k][0][i] += l[k]; sal[k][1][i] += C.r2(l[k] * pr); });
+          }
+        });
+        fila.H = c(d ? num(suma, 2) : '-', 'd t', { bg: Y });
+        R(15, fila);
+      });
+      const fila = (t, vol, bs, k, bg) => {
+        const o = { A: c(t, 'b t' + (k || ''), { bg: bg || Y }) };
+        G3.forEach((g, i) => { o['BDF'[i]] = c(num(vol[i], 3), 'd t' + (k || ''), { bg: bg || Y }); o['CEG'[i]] = c(num(bs[i], 2), 'd t' + (k || ''), { bg: bg || Y }); });
+        o.H = c(num(bs[0] + bs[1] + bs[2], 2), 'd t' + (k || ''), { bg: bg || Y });
+        R(15, o);
+      };
+      fila('TOTAL', tot.vol, tot.bs, ' b md', 'FFCC00');
+      R(13.5, {});
+      fila('C.PROPIO', sal.co[0], sal.co[1]);
+      fila('PAG ANTICIP.', sal.an[0], sal.an[1]);
+      fila('POST PAGO', sal.po[0], sal.po[1]);
+      const resta = (a, ...bs) => a.map((v, i) => bs.reduce((s, b) => s - b[i], v));
+      fila('TOTAL', resta(tot.vol, sal.co[0], sal.an[0], sal.po[0]), resta(tot.bs, sal.co[1], sal.an[1], sal.po[1]), '', 'FFCC00');
+      fila('PBA.MANG.', sal.pr[0], sal.pr[1]);
+      fila('TOTAL VOL.VT', resta(tot.vol, sal.co[0], sal.an[0], sal.po[0], sal.pr[0]), resta(tot.bs, sal.co[1], sal.an[1], sal.po[1], sal.pr[1]), ' b md', 'FFCC00');
+      const opc = dias.map((f) => `<option value="${f}"${f === tope ? ' selected' : ''}>${U.fecha(f)}${dia[f] ? '' : ' (sin cierre)'}</option>`).join('');
+      return {
+        html: vacioMes + `<label class="campo campo-dia"><span>Acumulado hasta el día</span><select id="anal-hasta">${opc}</select></label>
+          <table class="xl">${X.colgroup([14.43, 12.14, 14.43, 13.29, 14.43, 14.14, 14.43, 13.29])}<tbody>${h}</tbody></table>
+          <p class="ayuda">En el Excel hay una página por día con el acumulado hasta ese día; aquí eliges el día arriba. C.PROPIO incluye las muestras de la ANH y PAG ANTICIP. los pre pagos con instructivo.</p>`,
+        despues: (raiz) => { const s = raiz.querySelector('#anal-hasta'); if (s) s.onchange = () => { const r = hojaAnalitico(s.value); raiz.innerHTML = r.html; r.despues(raiz); }; },
+      };
+    }
+
     function hojaPendiente(hj) {
       return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
@@ -471,6 +530,7 @@
       if (id === 'vta') return hojaVta();
       if (id === 'precios') return hojaPrecios();
       if (id === 'consolidado') return hojaConsolidado();
+      if (id === 'analitico') return hojaAnalitico();
       return hojaPendiente(hj);
     }
 
