@@ -32,7 +32,7 @@
     { id: 'metter-gnv', t: 'METTER GNV', color: '92D050', listo: true },
     { id: 'syr', t: 'SALIDAS Y RETORNOS', listo: true },
     { id: 'consumo', t: 'CONSUMO PROPIO (TODO)', color: '00B050', paso: 4, d: 'Registro de los vales de consumo propio: unidad, persona, placa, N.º de vale, litros y su equivalente en Bs.' },
-    { id: 'anticipado', t: 'RESUMEN PAGO ANTICIPADO', paso: 4, d: 'Resumen diario del pago anticipado: lo pagado, lo entregado y el saldo en litros y en Bs.' },
+    { id: 'anticipado', t: 'RESUMEN PAGO ANTICIPADO', listo: true },
     { id: 'vales', t: 'VALES - PRE-PAGO', color: '00B050', paso: 4, d: 'Registro de los vales de pre-pago por cliente, con su factura, litros e importe.' },
     { id: 'mpdo', t: 'MOV.PRODUCT. DIESEL', color: 'DCE6F2', paso: 3, d: 'Detalle del movimiento del diésel: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
     { id: 'mpge', t: 'MOV.PRODUCT. GASOLINA', color: 'F2DCDB', paso: 3, d: 'Detalle del movimiento de la gasolina: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
@@ -713,6 +713,56 @@
         <p class="ayuda">Los litros son los «Post pagos» que se anotan en el Arqueo general diario de cada día; el monto es litros × precio del día. En su Excel esta hoja también lista cada factura post pago (cliente, institución y N° de factura) tomada del libro de ventas: esa lista se agrega cuando el sistema guarde las facturas una por una.</p>` };
     }
 
+    // ---------- RESUMEN PAGO ANTICIPADO: entregas por día y saldo (DO, GE, GNV lado a lado) ----------
+    function hojaAnticipado() {
+      const BL = [['diesel', 'DIESEL OIL', 'FFFFFF,4F81BD', 'FFFFFF,558ED5', 'Lts.'], ['gasolina', 'GASOLINA ESPECIAL', 'FFFFFF,FC3210', 'FFFFFF,FC3210', 'Lts.'], ['gnv', 'GNV', 'CCFF99', 'CCFF99', 'm³']];
+      const COLS = 'ABCDEFGHIJKLMNOPQRS'.split('');
+      const ini = { C: 0, I: 1, O: 2 };
+      const colsDe = (k) => { const b = COLS.indexOf(['C', 'I', 'O'][k]); return COLS.slice(b, b + 5); };
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      R(20.25, { H: c(U.esc(P.nombreLargo(estNombre).replace('ESTACIÓN', 'ESTACION')), 'b c s16', { s: 6 }) });
+      R(18, { H: c('RESUMEN DE ENTREGA DE DIESEL Y GASOLINA', 'b c s14', { s: 6 }) });
+      R(18, { H: c('PAGO ANTICIPADO', 'b c s14', { s: 6 }) });
+      R(18, { H: c(tituloMes, 'b c s14', { s: 6 }) });
+      R(8, {});
+      const f6 = { A: c('', 't', { s: 2 }) };
+      BL.forEach(([, t, bg], k) => (f6[colsDe(k)[0]] = c(t, 'b c t s12 md', { s: 5, bg })));
+      R(16.5, f6);
+      const cab = (t, bg) => c(t, 'b c m w s8 dd', { bg });
+      const f7 = { A: cab('FECHA', 'FFFFFF,558ED5'), B: cab('INSTRUCTIVO', 'FFFFFF,558ED5') };
+      BL.forEach(([, , , bg, u], k) => {
+        const [c1, c2, c3, c4, c5] = colsDe(k);
+        f7[c1] = cab('PAGO ANTICIPADO Bs.', bg); f7[c2] = cab(`ENTREGA (${u})`, bg); f7[c3] = cab('IMPORTE ENTREGADO Bs.', bg); f7[c4] = cab(`SALDO (${u})`, bg); f7[c5] = cab('IMPORTE SALDO Bs.', bg);
+      });
+      R(30, f7);
+      // Saldo anterior: todavía no se guarda en el sistema (en su Excel se escribe a mano)
+      const f9 = { A: c(U.fecha(U.sumarDias(desde, -1)), 'c t', { bg: 'FFC000' }), B: c('', 't') };
+      BL.forEach((_, k) => { const [c1, , c3, c4, c5] = colsDe(k); f9[c1] = c('SALDO ANTERIOR', 'b t s9', { s: 2, bg: 'FFC000' }); f9[c3] = c('', 't', { bg: 'FFC000' }); f9[c4] = c('—', 'b d t', { bg: 'FFFF00', title: 'El saldo del mes anterior aún no se carga en el sistema' }); f9[c5] = c('—', 'b d t', { bg: 'FFFF00', title: 'El saldo del mes anterior aún no se carga en el sistema' }); });
+      R(13.5, f9);
+      const tot = BL.map(() => ({ lit: 0, bs: 0 }));
+      const saldo = BL.map(() => 0);
+      dias.forEach((f) => {
+        const d = dia[f];
+        const fila = { A: c(U.fecha(f), 'c t', { bg: 'FFC000' }), B: c('', 't', { bg: 'FFFFFF' }) };
+        BL.forEach(([g], k) => {
+          const [c1, c2, c3, c4, c5] = colsDe(k);
+          const p = d && d.calc.porGrupo[g]; const s = (p && p.salidas) || {};
+          const lit = p ? C.n(s.anticipado) + C.n(s.instructivo) : 0; const pr = p ? C.n(p.precio) : 0; const bs = C.r2(lit * pr);
+          tot[k].lit += lit; tot[k].bs += bs; saldo[k] = C.r2(saldo[k] - bs);
+          fila[c1] = c('', 'd t', { bg: 'FFFFFF' }); fila[c2] = c(p ? num(lit, 2) : '', 'd t', { bg: 'FFFFFF' }); fila[c3] = c(p ? num(bs, 2) : '', 'd t', { bg: 'FFFF99' });
+          fila[c4] = c('', 'd t', { bg: 'FFFF99' }); fila[c5] = c(p ? num(saldo[k], 2) : '', 'd t', { bg: 'FFFF99', title: 'Saldo sin el saldo anterior ni los pagos nuevos (aún no se cargan)' });
+        });
+        R(13.5, fila);
+      });
+      const ft = { A: c('TOTAL PARC.', 'b t s9', { s: 2, bg: 'FFFF99' }) };
+      BL.forEach((_, k) => { const [c1, c2, c3, c4, c5] = colsDe(k); ft[c1] = c('-', 'b d t', { bg: 'C0C0C0' }); ft[c2] = c(num(tot[k].lit, 2), 'b d t', { bg: 'FFC000' }); ft[c3] = c(num(tot[k].bs, 2), 'b d t', { bg: 'C0C0C0' }); ft[c4] = c('', 't', { bg: 'C0C0C0' }); ft[c5] = c('', 't', { bg: 'C0C0C0' }); });
+      R(15, ft);
+      void ini;
+      return { html: vacioMes + `<table class="xl">${X.colgroup([11.43, 15, 11, 12.14, 12.57, 11.43, 12.43, 4.14, 11.43, 11.43, 12.29, 11.43, 12.43, 3.86, 11.43, 11.43, 12.57, 11.43, 12.43])}<tbody>${h}</tbody></table>
+        <p class="ayuda">Las entregas son los «Pre pagos» (más instructivo) que se anotan en el Arqueo general diario de cada día, por el precio del día. El saldo anterior del mes y los pagos anticipados nuevos del cliente todavía no se cargan en el sistema, por eso el saldo muestra solo lo entregado en el mes (en negativo).</p>` };
+    }
+
     function hojaPendiente(hj) {
       return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
@@ -734,6 +784,7 @@
       if (id === 'ejemplo') return hojaRecibo('nac');
       if (id === 'ro') return hojaRecibo('ro');
       if (id === 'postpagos') return hojaPostPagos();
+      if (id === 'anticipado') return hojaAnticipado();
       return hojaPendiente(hj);
     }
 
