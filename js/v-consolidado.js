@@ -634,7 +634,7 @@
       const pg = (g) => (d && d.calc.porGrupo[g]) || null;
       const cuentas = ((S.cat.estacion || {}).cuentas || []).filter((cu) => cu.numero && (intl ? cu.tipo === 'diferencial' : (cu.tipo || 'nacional') !== 'diferencial'));
       const concepto = intl
-        ? `Venta de combustibles a precio internacional (Gasolina Especial - Diesel Oil)${cuentas.length ? ', abono realizado a ' + cuentas.map((cu) => `${cu.nombre} ${cu.numero}`).join(', ') : ''}, en favor de Y.P.F.B.`
+        ? `Venta Combustibles Líquidos a precio internacional${cuentas.length ? ' a la ' + cuentas.map((cu) => `${cu.nombre} ${cu.numero}`).join(', ') : ''} en favor de Y.P.F.B.`
         : `Venta de combustibles (Gasolina Especial - Diesel Oil - GNV)${cuentas.length ? ', abono realizado a ' + cuentas.map((cu) => `${cu.nombre} ${cu.numero}`).join(', ') : ''}, en favor de Y.P.F.B.`;
       const lineas = [];
       const pr = (g) => C.n(((d && d.precios) || {})[g] && d.precios[g].nac);
@@ -677,7 +677,7 @@
           <div class="rec-fila"><b>COMERCIALIZACIÓN DE COMBUSTIBLES CORRESPONDIENTE A:</b><b>${U.fecha(f)}</b></div>
           <table class="rec-tab ancho"><tr><th></th><th>Cantidad</th><th></th><th>Precio</th><th></th><th>Importe (Bs.)</th><th>Depositado (Bs.)</th><th>Diferencia</th></tr>
             ${lineas.map((l) => `<tr><td>${U.esc(l.t)}</td><td class="d">${U.num(l.lit, 3)}</td><td>${l.u}</td><td class="d">${U.num(l.precio, 2)}</td><td>Bs./Lt.</td><td class="d b">${U.num(l.bs, 2)}</td><td class="d b">${U.num(l.dep, 2)}</td><td class="d b">${U.num(C.r2(l.dep - l.bs), 2)}</td></tr>`).join('')}
-            <tr class="b"><td colspan="5">TOTAL VENTAS ${intl ? 'A PRECIO INTERNACIONAL' : 'AL CONTADO'}</td><td class="d">${U.num(totW, 2)}</td><td class="d">${U.num(totDep, 2)}</td><td class="d">${U.num(C.r2(totDep - totW), 2)}</td></tr></table>
+            <tr class="b"><td colspan="5">TOTAL VENTAS AL CONTADO</td><td class="d">${U.num(totW, 2)}</td><td class="d">${U.num(totDep, 2)}</td><td class="d">${U.num(C.r2(totDep - totW), 2)}</td></tr></table>
           ${intl ? '' : `<div class="rec-dos">${desp('gasolina', 'GE')}${desp('diesel', 'DO')}</div>${gruposMes.includes('gnv') ? `<div class="rec-dos">${desp('gnv', 'GNV')}<div></div></div>` : ''}`}
           <div class="rec-pie"><div><b>YACIMIENTOS PETROLIFEROS FISCALES BOLIVIANOS</b><br><br>________________________</div><div>Impresión de dos Recibos Oficiales<br>1 Unidad Distrital Administración y Finanzas Distrito Comercial<br>2 Estación de Servicio<br><br>________________________<br>ADMINISTRADOR E°S° ${U.esc(corto)}</div></div>
         </div>
