@@ -264,7 +264,7 @@
   };
 
   srv.calcularCierre = (fecha, datos, arqueos, facturado) =>
-    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado });
+    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: datos.pagos_anticipados });
 
   // Guarda el cierre (borrador o cerrado). cerrar: true cierra el día; estado 'borrador' con motivo lo reabre.
   srv.guardarCierre = async ({ fecha, cierre, datos, arqueos, facturado, observacion, estado, motivo }) => {

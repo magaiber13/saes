@@ -280,7 +280,7 @@
                          L monto   = ROUND(total × precio, 2) − (salidas × precio)
                          M depósito = ROUNDUP(L, 1)  (una sola vez por día y producto)   S = M − L
      - VTA. PREC. INT.:  diferencial = litros internacional × (precio internacional − nacional) (+ referencial en diésel)
-     - Cuadre IVA:       facturado del día − M − diferencial = 0
+     - Cuadre IVA:       facturado del día − M − diferencial − pago anticipado facturado ese día = 0
      El día contable es la fecha de factura: las lecturas de las 0:00 las corrige el supervisor/administrador
      y el sistema avisa con el monto de la diferencia frente al libro de ventas. */
   // calibracion = pruebas manguera / calibración IBMETRO; verificacion = verificación ANH y empresas = empresas de servicio
@@ -323,6 +323,8 @@
       const diferencial = r2(difIntl + difRef);
       const pos = r2(arqs.reduce((s, a) => s + n(a.pos), 0));
       const fact = (e.facturado || {})[g];
+      // Pago anticipado cobrado (y facturado) ese día: el libro de ventas lo trae, pero no es venta de combustible del día
+      const pagoAnt = r2(Math.max(0, n((e.pagosAnticipados || {})[g])));
       const hayFact = fact !== undefined && fact !== null && fact !== '';
       porGrupo[g] = {
         grupo: g, precio: nac, total, salidas, totalSalidas, vendido,
@@ -333,7 +335,8 @@
         facturado: hayFact ? r2(n(fact)) : null,
         // Cuadre IVA como la columna U de P. Financiera: venta sin restar el post pago (el post pago sí se factura)
         ventaIva: r2(montoL + salidas.post_pago * nac),
-        difIva: hayFact ? r2(n(fact) - r2(montoL + salidas.post_pago * nac) - diferencial) : null,
+        pagoAnt,
+        difIva: hayFact ? r2(n(fact) - r2(montoL + salidas.post_pago * nac) - diferencial - pagoAnt) : null,
         manguerasInvalidas: ms.some((m) => m.invalida), manguerasIncompletas: ms.some((m) => !m.completa),
         salidasExcedidas: totalSalidas > total + 0.0005,
       };
@@ -354,7 +357,7 @@
       if (x.salidasExcedidas) errores.push(`${g}: las salidas sin cobro superan el volumen total.`);
       if (!(x.precio > 0)) errores.push(`${g}: no hay precio nacional para esta fecha.`);
       if (x.difIva === null) avisos.push(`${g}: falta importar el libro de ventas de este día; no se puede comparar con lo facturado.`);
-      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − venta ${x.ventaIva.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}). Revisa las lecturas de las 0:00 y las salidas.`);
+      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − venta ${x.ventaIva.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}${x.pagoAnt ? ' − pago anticipado ' + x.pagoAnt.toFixed(2) : ''}). Revisa las lecturas de las 0:00, las salidas y si ese día hubo un pago anticipado facturado (se anota en la pestaña Cuadre IVA).`);
     });
     return { errores, avisos };
   }

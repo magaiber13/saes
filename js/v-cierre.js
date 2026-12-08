@@ -238,17 +238,19 @@
       <p class="ayuda">Las pruebas de manguera y el consumo propio se escriben en la pestaña Arq. General D. Aquí se anotan la verificación ANH, las empresas de servicio y las muestras de la ANH.</p>`;
 
     // ---------- Cuadre IVA ----------
-    const hojaIva = `<table class="xl">${colgroup([16, 22, 22, 22, 16])}<tbody>
-      ${filaXL('ABCDE'.split(''), 30, { A: c('PRODUCTO', 'b c m md', { bg: 'FFFFCC' }), B: c('FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'b c m w md', { bg: 'FFFFCC' }), C: c('VENTA SEGÚN P. FINANCIERA, SIN RESTAR POST PAGO (Bs)', 'b c m w md', { bg: 'FFFFCC' }), D: c('EFECTIVO DEPOSITADO POR PRECIO INTERNACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), E: c('DIFERENCIA', 'b c m md', { bg: 'FFFFCC' }) })}
-      ${bloques.map((bl) => filaXL('ABCDE'.split(''), 18, { A: c(P.BLOQUE[bl.grupo].corto, 'b t s11', { bg: P.BLOQUE[bl.grupo].salida }), B: c('', 'd t s11', { r: `iva-f-${bl.grupo}` }), C: c('', 'd t s11', { r: `iva-m-${bl.grupo}` }), D: c('', 'd t s11', { r: `iva-p-${bl.grupo}` }), E: c('', 'b d t s11', { r: `iva-d-${bl.grupo}` }) })).join('')}
+    datos.pagos_anticipados = datos.pagos_anticipados || {};
+    const hojaIva = `<table class="xl">${colgroup([16, 20, 20, 20, 20, 16])}<tbody>
+      ${filaXL('ABCDEF'.split(''), 30, { A: c('PRODUCTO', 'b c m md', { bg: 'FFFFCC' }), B: c('FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'b c m w md', { bg: 'FFFFCC' }), C: c('VENTA SEGÚN P. FINANCIERA, SIN RESTAR POST PAGO (Bs)', 'b c m w md', { bg: 'FFFFCC' }), D: c('EFECTIVO DEPOSITADO POR PRECIO INTERNACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), E: c('PAGO ANTICIPADO FACTURADO ESTE DÍA (Bs)', 'b c m w md', { bg: 'FFFFCC', title: 'Si un cliente pagó por adelantado este día, el libro de ventas trae esa factura; anótala aquí para que no salga como diferencia' }), F: c('DIFERENCIA', 'b c m md', { bg: 'FFFFCC' }) })}
+      ${bloques.map((bl) => filaXL('ABCDEF'.split(''), 18, { A: c(P.BLOQUE[bl.grupo].corto, 'b t s11', { bg: P.BLOQUE[bl.grupo].salida }), B: c('', 'd t s11', { r: `iva-f-${bl.grupo}` }), C: c('', 'd t s11', { r: `iva-m-${bl.grupo}` }), D: c('', 'd t s11', { r: `iva-p-${bl.grupo}` }), E: c(inNum(`min="0" data-pa="${bl.grupo}" title="Pago anticipado facturado este día (Bs)"`, datos.pagos_anticipados[bl.grupo] ?? ''), 't xc s11'), F: c('', 'b d t s11', { r: `iva-d-${bl.grupo}` }) })).join('')}
       </tbody></table>
-      <p class="ayuda">Diferencia = facturado − venta (total efectivo de P. Financiera más el post pago, que también se factura) − depositado por precio internacional. Es la columna «Cuadre IVA» de la planilla y debe dar 0.</p>`;
+      <p class="ayuda">Diferencia = facturado − venta (total efectivo de P. Financiera más el post pago, que también se factura) − depositado por precio internacional − pago anticipado facturado ese día. Los vales de pre-pago, el consumo propio y las calibraciones no generan factura en Hydra; el pago anticipado sí se factura el día en que el cliente paga, por eso se anota aparte. Debe dar 0.</p>`;
 
     const $$ = (root, sel) => Array.from(root.querySelectorAll(sel));
     function leer(root) {
       $$(root, '[data-mi]').forEach((el) => (datos.mangueras[Number(el.dataset.mi)][el.dataset.mk] = el.value));
       $$(root, '[data-sg]').forEach((el) => ((datos.salidas[el.dataset.sg] = datos.salidas[el.dataset.sg] || {})[el.dataset.sk] = el.value === '' ? 0 : C.n(el.value)));
       $$(root, '[data-bg]').forEach((el) => (boleta(el.dataset.bg)[el.dataset.bk] = el.value.trim()));
+      $$(root, '[data-pa]').forEach((el) => { datos.pagos_anticipados = datos.pagos_anticipados || {}; if (el.value === '') delete datos.pagos_anticipados[el.dataset.pa]; else datos.pagos_anticipados[el.dataset.pa] = C.n(el.value); });
       return datos;
     }
     const pon0 = (root, r, txt, cls) => { const el = root.querySelector(`[data-r="${r}"]`); if (!el) return; el.textContent = txt; el.classList.remove('mal', 'bien'); if (cls) el.classList.add(cls); };

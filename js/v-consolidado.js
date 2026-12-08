@@ -752,18 +752,19 @@
           const [c1, c2, c3, c4, c5] = colsDe(k);
           const p = d && d.calc.porGrupo[g]; const s = (p && p.salidas) || {};
           const lit = p ? C.n(s.anticipado) + C.n(s.instructivo) : 0; const pr = p ? C.n(p.precio) : 0; const bs = C.r2(lit * pr);
-          tot[k].lit += lit; tot[k].bs += bs; saldo[k] = C.r2(saldo[k] - bs);
-          fila[c1] = c('', 'd t', { bg: 'FFFFFF' }); fila[c2] = c(p ? num(lit, 2) : '', 'd t', { bg: 'FFFFFF' }); fila[c3] = c(p ? num(bs, 2) : '', 'd t', { bg: 'FFFF99' });
-          fila[c4] = c('', 'd t', { bg: 'FFFF99' }); fila[c5] = c(p ? num(saldo[k], 2) : '', 'd t', { bg: 'FFFF99', title: 'Saldo sin el saldo anterior ni los pagos nuevos (aún no se cargan)' });
+          const pago = d ? C.n((d.datos.pagos_anticipados || {})[g]) : 0;
+          tot[k].lit += lit; tot[k].bs += bs; tot[k].pago = (tot[k].pago || 0) + pago; saldo[k] = C.r2(saldo[k] + pago - bs);
+          fila[c1] = c(pago ? num(pago, 2) : '', 'd t', { bg: 'FFFFFF' }); fila[c2] = c(p ? num(lit, 2) : '', 'd t', { bg: 'FFFFFF' }); fila[c3] = c(p ? num(bs, 2) : '', 'd t', { bg: 'FFFF99' });
+          fila[c4] = c('', 'd t', { bg: 'FFFF99' }); fila[c5] = c(p ? num(saldo[k], 2) : '', 'd t', { bg: 'FFFF99', title: 'Saldo sin el saldo del mes anterior (aún no se carga)' });
         });
         R(13.5, fila);
       });
       const ft = { A: c('TOTAL PARC.', 'b t s9', { s: 2, bg: 'FFFF99' }) };
-      BL.forEach((_, k) => { const [c1, c2, c3, c4, c5] = colsDe(k); ft[c1] = c('-', 'b d t', { bg: 'C0C0C0' }); ft[c2] = c(num(tot[k].lit, 2), 'b d t', { bg: 'FFC000' }); ft[c3] = c(num(tot[k].bs, 2), 'b d t', { bg: 'C0C0C0' }); ft[c4] = c('', 't', { bg: 'C0C0C0' }); ft[c5] = c('', 't', { bg: 'C0C0C0' }); });
+      BL.forEach((_, k) => { const [c1, c2, c3, c4, c5] = colsDe(k); ft[c1] = c(num(tot[k].pago || 0, 2), 'b d t', { bg: 'C0C0C0' }); ft[c2] = c(num(tot[k].lit, 2), 'b d t', { bg: 'FFC000' }); ft[c3] = c(num(tot[k].bs, 2), 'b d t', { bg: 'C0C0C0' }); ft[c4] = c('', 't', { bg: 'C0C0C0' }); ft[c5] = c('', 't', { bg: 'C0C0C0' }); });
       R(15, ft);
       void ini;
       return { html: vacioMes + `<table class="xl">${X.colgroup([11.43, 15, 11, 12.14, 12.57, 11.43, 12.43, 4.14, 11.43, 11.43, 12.29, 11.43, 12.43, 3.86, 11.43, 11.43, 12.57, 11.43, 12.43])}<tbody>${h}</tbody></table>
-        <p class="ayuda">Las entregas son los «Pre pagos» (más instructivo) que se anotan en el Arqueo general diario de cada día, por el precio del día. El saldo anterior del mes y los pagos anticipados nuevos del cliente todavía no se cargan en el sistema, por eso el saldo muestra solo lo entregado en el mes (en negativo).</p>` };
+        <p class="ayuda">Las entregas son los «Pre pagos» (más instructivo) que se anotan en el Arqueo general diario de cada día, por el precio del día. «Pago anticipado Bs.» es lo que se anota en la pestaña Cuadre IVA del día en que el cliente pagó por adelantado. El saldo del mes anterior todavía no se carga en el sistema, por eso el saldo parte de cero.</p>` };
     }
 
     // ---------- CONSUMO PROPIO y VALES - PRE-PAGO: un renglón por vale (los carga el supervisor o el administrador) ----------
