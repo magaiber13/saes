@@ -9,8 +9,8 @@
   // Hojas visibles del Consolidado, en el orden de las pestañas (sin las ocultas ni las de sustancias controladas).
   // listo: ya se ve en el sistema. paso: en qué paso del plan llega. color: color de la pestaña en el Excel.
   const HOJAS = [
-    { id: 'ro', t: 'RO Int.', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio internacional: código, número, fecha, «Recibimos de», la suma, el banco y el detalle por producto (litros × Bs/L).' },
-    { id: 'ejemplo', t: 'ejemplo', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio nacional, con las cuentas donde se deposita y el precio del día.' },
+    { id: 'ro', t: 'RO Int.', color: 'FF0000', listo: true },
+    { id: 'ejemplo', t: 'ejemplo', color: 'FF0000', listo: true },
     { id: 'arq', t: 'Arq. General D.', listo: true },
     { id: 'analitico', t: 'ANALITICO', listo: true },
     { id: 'arqcaja', t: 'ARQ. CAJA', listo: true },
@@ -606,6 +606,85 @@
       };
     }
 
+    // ---------- Recibo oficial (hojas «ejemplo» y «RO Int.»): uno por día ----------
+    const UNID = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE',
+      'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE'];
+    const DECS = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
+    const CENTS = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
+    const menosDeMil = (n) => {
+      if (n === 100) return 'CIEN';
+      const c3 = Math.floor(n / 100), r = n % 100;
+      const dd = r < 30 ? UNID[r] : DECS[Math.floor(r / 10)] + (r % 10 ? ' Y ' + UNID[r % 10] : '');
+      return [CENTS[c3], dd].filter(Boolean).join(' ');
+    };
+    const enLetras = (v) => {
+      const total = Math.round(Math.abs(C.n(v)) * 100); const ent = Math.floor(total / 100), cen = total % 100;
+      const mill = Math.floor(ent / 1e6), miles = Math.floor((ent % 1e6) / 1000), resto = ent % 1000;
+      const partes = [];
+      if (mill) partes.push(mill === 1 ? 'UN MILLON' : menosDeMil(mill).replace(/UNO$/, 'UN') + ' MILLONES');
+      if (miles) partes.push(miles === 1 ? 'MIL' : menosDeMil(miles).replace(/UNO$/, 'UN') + ' MIL');
+      if (resto) partes.push(menosDeMil(resto));
+      return `${partes.join(' ') || 'CERO'} CON ${String(cen).padStart(2, '0')}/100 BOLIVIANOS`;
+    };
+    function hojaRecibo(tipo, hasta) {
+      const ultimo = conCierre.length ? conCierre[conCierre.length - 1] : dias[0];
+      const f = hasta && dias.includes(hasta) ? hasta : ultimo;
+      const d = dia[f];
+      const intl = tipo === 'ro';
+      const pg = (g) => (d && d.calc.porGrupo[g]) || null;
+      const cuentas = ((S.cat.estacion || {}).cuentas || []).filter((cu) => cu.numero && (intl ? cu.tipo === 'diferencial' : (cu.tipo || 'nacional') !== 'diferencial'));
+      const concepto = intl
+        ? `Venta de combustibles a precio internacional (Gasolina Especial - Diesel Oil)${cuentas.length ? ', abono realizado a ' + cuentas.map((cu) => `${cu.nombre} ${cu.numero}`).join(', ') : ''}, en favor de Y.P.F.B.`
+        : `Venta de combustibles (Gasolina Especial - Diesel Oil - GNV)${cuentas.length ? ', abono realizado a ' + cuentas.map((cu) => `${cu.nombre} ${cu.numero}`).join(', ') : ''}, en favor de Y.P.F.B.`;
+      const lineas = [];
+      const pr = (g) => C.n(((d && d.precios) || {})[g] && d.precios[g].nac);
+      if (!intl) {
+        [['gasolina', 'Gasolina Especial', 'Lts.'], ['diesel', 'Diesel Oil', 'Lts.'], ['gnv', 'Gas Natural', 'm3']].forEach(([g, t, u]) => {
+          const p = pg(g); const lit = p ? C.n(p.vendido) : 0; const precio = p ? C.n(p.precio) : 0;
+          lineas.push({ t, lit, u, precio, bs: C.r2(lit * precio), dep: p ? C.n(p.monto) : 0 });
+        });
+      } else {
+        [['gasolina', 'GE', 'Lts.'], ['diesel', 'DO', 'Lts.'], ['gnv', 'GNV', 'm3']].forEach(([g, t, u]) => {
+          const p = pg(g); const pc = d && d.precios[g]; const lit = p ? C.n(p.litrosIntl) : 0;
+          const dif = pc && pc.intl ? C.r2(C.n(pc.intl) - C.n(pc.nac)) : 0;
+          lineas.push({ t: `Diferencia Precio Internacional (${t})`, lit, u, precio: dif, bs: C.r2(lit * dif), dep: p ? C.n(p.difIntl) : 0 });
+        });
+      }
+      if (!gruposMes.includes('gnv')) lineas.pop();
+      const totW = lineas.reduce((s, l) => s + l.bs, 0), totDep = lineas.reduce((s, l) => s + l.dep, 0);
+      const desp = (g, et) => {
+        const p = pg(g); const s = (p && p.salidas) || {}; const precio = p ? C.n(p.precio) : pr(g);
+        const filas = [['Despachos Post Pago', s.post_pago], ['Despachos pago Anticipado', C.n(s.anticipado) + C.n(s.instructivo)], ['Despachos Consumo Propio', s.consumo],
+          ['Despachos IBMETRO', s.calibracion], ['Despachos ANH', C.n(s.verificacion) + C.n(s.muestras)], ['Otros Despachos', s.empresas]];
+        const tl = filas.reduce((a, x) => a + C.n(x[1]), 0);
+        return `<table class="rec-tab"><tr><th>DESPACHOS ${et}</th><th>VOLUMEN</th><th>${U.num(precio, 2)} Bs./Lt.</th></tr>
+          ${filas.map(([t, l]) => `<tr><td>${t} (${et})</td><td class="d">${U.entero(C.n(l))}</td><td class="d">${U.num(C.n(l) * precio, 2)}</td></tr>`).join('')}
+          <tr class="b"><td class="c">TOTALES</td><td class="d">${U.entero(tl)}</td><td class="d">${U.num(tl * precio, 2)}</td></tr></table>`;
+      };
+      const opc = dias.map((x) => `<option value="${x}"${x === f ? ' selected' : ''}>${U.fecha(x)}${dia[x] ? '' : ' (sin cierre)'}</option>`).join('');
+      const fd = f.split('-');
+      const html = `<label class="campo campo-dia"><span>Recibo del día</span><select id="rec-dia">${opc}</select></label>
+        ${d ? '' : '<div class="aviso azul">Este día no tiene cierre guardado.</div>'}
+        <div class="recibo">
+          <div class="rec-cab"><div></div><div class="rec-tit">RECIBO OFICIAL</div><div class="rec-cod"><div class="rec-rg">RG-17-A- PG-2-GCIL/DCOM-1</div>
+            <table><tr><th>COD</th><th>NUMERO</th></tr><tr><td title="Se anota a mano">&nbsp;</td><td title="Se anota a mano">&nbsp;</td></tr></table></div></div>
+          <div class="rec-aviso">NO RECONOCEMOS NINGUN PAGO QUE NO SEA EXTENDIDO EN ESTE FORMULARIO</div>
+          <div class="rec-fila"><span>LUGAR: <b>${U.esc(((S.cat.estacion || {}).ciudad || 'SANTA CRUZ').toUpperCase())}</b></span><span>FECHA: <b class="rec-caja">${fd[2]}</b> <b class="rec-caja am">${fd[1]}</b> <b class="rec-caja">${fd[0]}</b></span><span>MONEDA: <b>BOLIVIANOS</b></span></div>
+          <div class="rec-fila"><span>RECIBIMOS DE:</span><b class="rec-linea">E°S° ${U.esc(corto)}</b></div>
+          <div class="rec-fila"><span>LA SUMA DE: Bs. <b>${U.num(totDep, 2)}</b></span><b class="rec-linea">${enLetras(totDep)}</b></div>
+          <div class="rec-fila"><span>EN EFECTIVO/CHEQUE N°: <b class="rec-caja">EFECTIVO</b></span><span>CARGO BANCO: <b>${U.esc(((cuentas[0] || {}).banco) || 'UNION SA')}</b></span></div>
+          <div class="rec-concepto"><span>POR CONCEPTO DE:</span><p>${U.esc(concepto)}</p></div>
+          <div class="rec-fila"><b>COMERCIALIZACIÓN DE COMBUSTIBLES CORRESPONDIENTE A:</b><b>${U.fecha(f)}</b></div>
+          <table class="rec-tab ancho"><tr><th></th><th>Cantidad</th><th></th><th>Precio</th><th></th><th>Importe (Bs.)</th><th>Depositado (Bs.)</th><th>Diferencia</th></tr>
+            ${lineas.map((l) => `<tr><td>${U.esc(l.t)}</td><td class="d">${U.num(l.lit, 3)}</td><td>${l.u}</td><td class="d">${U.num(l.precio, 2)}</td><td>Bs./Lt.</td><td class="d b">${U.num(l.bs, 2)}</td><td class="d b">${U.num(l.dep, 2)}</td><td class="d b">${U.num(C.r2(l.dep - l.bs), 2)}</td></tr>`).join('')}
+            <tr class="b"><td colspan="5">TOTAL VENTAS ${intl ? 'A PRECIO INTERNACIONAL' : 'AL CONTADO'}</td><td class="d">${U.num(totW, 2)}</td><td class="d">${U.num(totDep, 2)}</td><td class="d">${U.num(C.r2(totDep - totW), 2)}</td></tr></table>
+          ${intl ? '' : `<div class="rec-dos">${desp('gasolina', 'GE')}${desp('diesel', 'DO')}</div>${gruposMes.includes('gnv') ? `<div class="rec-dos">${desp('gnv', 'GNV')}<div></div></div>` : ''}`}
+          <div class="rec-pie"><div><b>YACIMIENTOS PETROLIFEROS FISCALES BOLIVIANOS</b><br><br>________________________</div><div>Impresión de dos Recibos Oficiales<br>1 Unidad Distrital Administración y Finanzas Distrito Comercial<br>2 Estación de Servicio<br><br>________________________<br>ADMINISTRADOR E°S° ${U.esc(corto)}</div></div>
+        </div>
+        <p class="ayuda">${intl ? 'Litros a precio internacional según los arqueos de los operadores; el importe es litros × (precio internacional − nacional).' : 'Litros vendidos al contado (total menos salidas sin cobro) por el precio nacional del día; «Depositado» es el total efectivo de P. Financiera.'} El código y el número del recibo se siguen anotando a mano. El bloque contable (letra blanca en el Excel) no se muestra.</p>`;
+      return { html, despues: (raiz) => { const s = raiz.querySelector('#rec-dia'); if (s) s.onchange = () => { const r = hojaRecibo(tipo, s.value); raiz.innerHTML = r.html; r.despues(raiz); }; } };
+    }
+
     function hojaPendiente(hj) {
       return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
@@ -624,6 +703,8 @@
       if (id === 'consolidado') return hojaConsolidado();
       if (id === 'analitico') return hojaAnalitico();
       if (id === 'arqcaja') return hojaArqCaja();
+      if (id === 'ejemplo') return hojaRecibo('nac');
+      if (id === 'ro') return hojaRecibo('ro');
       return hojaPendiente(hj);
     }
 
