@@ -825,7 +825,7 @@
         ${difs.length ? `<div class="aviso amarillo"><b>Los litros de los vales no coinciden con ${nombreCampo} del Arqueo general diario:</b><ul>${difs.join('')}</ul></div>` : ''}
         <table class="xl tabla-vales">${X.colgroup(cols.map((x) => x[1]))}<tbody>${h}</tbody></table>
         <div class="cuadros-vales">${cuadros}</div>
-        <p class="ayuda">Cada vale lo cargan el supervisor o el administrador con «Agregar vale». Para corregir o anular un vale, tóquelo en la tabla. El importe es litros × precio del día (hoja PRECIOS).</p>`;
+        <p class="ayuda">Cada vale lo cargan el supervisor o el administrador con «Agregar vale». Los vales no generan factura en Hydra, por eso no entran en el cuadre con el libro de ventas. Para corregir o anular un vale, tóquelo en la tabla. El importe es litros × precio del día (hoja PRECIOS).</p>`;
       return { html, despues: (raiz) => {
         const b = raiz.querySelector('#vale-nuevo'); if (b) b.onclick = () => editarVale(tipo, null);
         raiz.querySelectorAll('tr.fila-vale').forEach((tr) => (tr.onclick = () => editarVale(tipo, vales.find((v) => v.id === tr.dataset.vale))));
@@ -847,7 +847,7 @@
         ${cons ? `<label class="campo"><span>Unidad de origen</span><input name="unidad" list="dl-unidad" value="${val('unidad')}" placeholder="DCOR, DRSB…">${dl('dl-unidad', 'unidad')}</label>` : ''}
         <label class="campo"><span>Cliente</span><input name="cliente" list="dl-cliente" value="${val('cliente')}" placeholder="${cons ? 'DCSC, DRSB…' : 'Institución'}">${dl('dl-cliente', 'cliente')}</label>
         <label class="campo"><span>N° de vale</span><input name="numero" value="${val('numero')}"></label>
-        <label class="campo"><span>Factura</span><input name="factura" value="${val('factura')}" placeholder="${cons ? 'NO REGISTRA' : ''}"></label>
+        ${cons ? '' : `<label class="campo"><span>Factura del pago anticipado (opcional)</span><input name="factura" value="${val('factura')}" title="El vale no genera factura en Hydra; aquí va, si se quiere, la factura emitida cuando el cliente pagó por adelantado"></label>`}
         <label class="campo"><span>Litros (m³ si es GNV)</span><input name="litros" type="number" step="0.001" min="0" inputmode="decimal" value="${val('litros')}"></label>
         <label class="campo"><span>C.I. del conductor</span><input name="ci" list="dl-ci" value="${val('ci')}">${dl('dl-ci', 'ci')}</label>
         <label class="campo"><span>Nombre del conductor</span><input name="conductor" list="dl-conductor" value="${val('conductor')}">${dl('dl-conductor', 'conductor')}</label>
@@ -887,7 +887,7 @@
           U.toast('Vale anulado.');
         } else {
           const d = r.datos; const t = (k) => (d[k] || '').trim() || null;
-          const fila = { tipo, fecha: d.fecha, cliente: t('cliente'), unidad: cons ? t('unidad') : null, numero: t('numero'), factura: t('factura'), litros: C.n(d.litros), grupo: d.grupo, conductor: t('conductor'), ci: t('ci'), placa: t('placa'), observaciones: t('observaciones') };
+          const fila = { tipo, fecha: d.fecha, cliente: t('cliente'), unidad: cons ? t('unidad') : null, numero: t('numero'), factura: cons ? null : t('factura'), litros: C.n(d.litros), grupo: d.grupo, conductor: t('conductor'), ci: t('ci'), placa: t('placa'), observaciones: t('observaciones') };
           if (v) {
             const motivo = await U.pedirTexto('Corregir vale ' + v.numero, 'Motivo de la corrección', { textoBoton: 'Guardar' });
             if (!motivo) return;
