@@ -481,7 +481,7 @@
   };
 
   // =============== Auditoría ===============
-  const TABLAS = { arqueos: 'Arqueos', faltantes: 'Faltantes', llamadas_atencion: 'Llamadas de atención', depositos: 'Depósitos', precios: 'Precios', precios_historial: 'Historial de precios', cierres_diarios: 'Arqueo general diario', ventas_facturadas: 'Libro de ventas', perfiles: 'Usuarios', productos: 'Productos', estacion: 'Estación', estaciones: 'Estaciones' };
+  const TABLAS = { arqueos: 'Arqueos', faltantes: 'Faltantes', llamadas_atencion: 'Llamadas de atención', depositos: 'Depósitos', precios: 'Precios', precios_historial: 'Historial de precios', cierres_diarios: 'Arqueo general diario', ventas_facturadas: 'Libro de ventas', vales: 'Vales', perfiles: 'Usuarios', productos: 'Productos', estacion: 'Estación', estaciones: 'Estaciones' };
   V.auditoria = async (cont) => {
     const q = S.query();
     const desde = q.desde || U.sumarDias(U.hoy(), -7), hasta = q.hasta || U.hoy();

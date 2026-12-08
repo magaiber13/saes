@@ -435,3 +435,10 @@ dialog.dialogo form { padding: 20px; }
 .rec-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .rec-pie { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; border-top: 1px solid #000; padding-top: 8px; font-size: 9pt; text-align: center; }
 @media (max-width: 700px) { .rec-dos, .rec-pie, .rec-cab { grid-template-columns: 1fr; } }
+/* Vales (hojas CONSUMO PROPIO y VALES - PRE-PAGO) */
+.acciones-hoja { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.tabla-vales tr.fila-vale { cursor: pointer; } .tabla-vales tr.fila-vale:hover td { background: #eef5ff !important; }
+.cuadros-vales { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; align-items: flex-start; }
+.mini-xl { width: auto; } .mini-xl td { padding: 2px 8px; min-width: 70px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; }
+.form-grid .campo.ancho { grid-column: 1 / -1; }

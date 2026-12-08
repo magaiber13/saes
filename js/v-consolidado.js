@@ -64,6 +64,9 @@
       S.db.listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
       S.db.listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
     ]);
+    // Vales (tabla nueva de la migración 2026-12-08): si aún no existe, las hojas avisan
+    let vales = [], tablaVales = true;
+    try { vales = await S.db.listar('vales', { desde: { fecha: desde }, hasta: { fecha: hasta } }); } catch (e) { tablaVales = false; }
     const P = S.planilla; const X = S.xl; const c = X.c;
     const dias = U.diasEntre(desde, hasta);
     const prodPorId = Object.fromEntries(S.cat.productos.map((p) => [p.id, p]));
@@ -763,32 +766,137 @@
         <p class="ayuda">Las entregas son los «Pre pagos» (más instructivo) que se anotan en el Arqueo general diario de cada día, por el precio del día. El saldo anterior del mes y los pagos anticipados nuevos del cliente todavía no se cargan en el sistema, por eso el saldo muestra solo lo entregado en el mes (en negativo).</p>` };
     }
 
-    // ---------- CONSUMO PROPIO y VALES - PRE-PAGO: totales de cada día por producto ----------
-    function hojaTotalesDia(titulo, litrosDe, ayuda) {
-      const gs = [['gasolina', 'GE', 'D99694'], ['diesel', 'DO', '95B3D7'], ['gnv', 'GNV', 'CCFF99']].filter(([g]) => gruposMes.includes(g));
-      const COLS = 'ABCDEFGH'.split('').slice(0, 1 + gs.length * 2);
+    // ---------- CONSUMO PROPIO y VALES - PRE-PAGO: un renglón por vale (los carga el supervisor o el administrador) ----------
+    const PROD_VALE = { gasolina: 'GE', diesel: 'DO', gnv: 'GNV' };
+    const grupoPrecioDe = (g) => { const p = S.cat.productos.find((x) => x.grupo_deposito === g && x.tipo !== 'glp'); return p ? p.grupo_precio : g; };
+    const precioVale = (v) => S.srv.precioEn(grupoPrecioDe(v.grupo), v.fecha).nac;
+    function hojaVales(tipo) {
+      const cons = tipo === 'consumo';
+      const lista = vales.filter((v) => v.tipo === tipo && !v.anulado).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.numero).localeCompare(String(b.numero), 'es', { numeric: true }));
+      const anulados = vales.filter((v) => v.tipo === tipo && v.anulado).length;
+      const cols = cons
+        ? [['FECHA DE RETIRO', 14.43], ['UNIDAD DE ORIGEN', 14.43], ['CLIENTE', 12.57], ['C.I.', 11.86], ['NOMBRE', 30], ['PLACA', 10.57], ['NUMERO DE VALE', 11.86], ['FACTURA', 13], ['LITROS RETIRADO', 11.57], ['EQUIVALENTE', 12], ['PRODUCTO', 10]]
+        : [['FECHA DE RETIRO', 11], ['CLIENTE', 24], ['N° VALES', 24], ['FACTURA', 9], ['(LTS - M3) RETIRADOS', 9], ['IMPORTE (BS)', 10], ['PRODUCTO', 9], ['CONDUCTOR', 16], ['C.I.', 11], ['PLACA', 11]];
+      const COLS = cols.map((_, i) => String.fromCharCode(65 + i));
       let h = '';
       const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
-      R(19.5, { A: c(`${titulo} ${tituloMes} (E.E.S.S. ${U.esc(corto)})`, 'b c s14', { s: COLS.length }) });
-      const cab = (t, bg) => c(t, 'b c m w s8 md', { bg: bg || '92D050' });
-      const f2 = { A: cab('FECHA DE RETIRO') };
-      gs.forEach(([, t, bg], i) => { f2[COLS[1 + i * 2]] = cab(`LITROS RETIRADOS (${t})`, bg); f2[COLS[2 + i * 2]] = cab(`EQUIVALENTE Bs. (${t})`, bg); });
-      R(30.6, f2);
-      const tot = gs.map(() => ({ lit: 0, bs: 0 }));
-      dias.forEach((f) => {
-        const d = dia[f];
-        const fila = { A: c(U.fecha(f), 'c t') };
-        gs.forEach(([g], i) => {
-          const p = d && d.calc.porGrupo[g]; const lit = p ? litrosDe((p.salidas) || {}) : 0; const bs = p ? C.r2(lit * C.n(p.precio)) : 0;
-          tot[i].lit += lit; tot[i].bs += bs;
-          fila[COLS[1 + i * 2]] = c(p ? num(lit, 2) : '', 'd t'); fila[COLS[2 + i * 2]] = c(p ? num(bs, 2) : '', 'd t');
-        });
-        R(15, fila);
+      const titulo = cons ? `REGISTRO VALES CONSUMO PROPIO ${tituloMes}  (E.E.S.S. ${U.esc(corto)})` : `REGISTRO VALES PRE PAGO ${tituloMes} EESS ${U.esc(corto)}`;
+      R(19.5, { A: c(titulo, 'b c s14', { s: COLS.length }) });
+      const cab = {}; cols.forEach(([t], i) => (cab[COLS[i]] = c(t, 'b c m w s8 md', { bg: '92D050' })));
+      R(30, cab);
+      const tot = {}; const porCli = {}; const porDia = {};
+      lista.forEach((v) => {
+        const lit = C.n(v.litros); const bs = C.r2(lit * precioVale(v)); const pr = PROD_VALE[v.grupo] || v.grupo;
+        tot[v.grupo] = tot[v.grupo] || { lit: 0, bs: 0 }; tot[v.grupo].lit += lit; tot[v.grupo].bs += bs;
+        const kc = v.grupo + '|' + v.cliente; porCli[kc] = porCli[kc] || { g: v.grupo, cli: v.cliente, lit: 0, bs: 0 }; porCli[kc].lit += lit; porCli[kc].bs += bs;
+        const kd = v.fecha + '|' + v.grupo; porDia[kd] = (porDia[kd] || 0) + lit;
+        const t = (x, k) => c(U.esc(x ?? ''), k || 't', { title: 'Tocar para corregir o anular' });
+        const fila = cons
+          ? { A: t(U.fecha(v.fecha), 'c t'), B: t(v.unidad), C: t(v.cliente), D: t(v.ci), E: t(v.conductor), F: t(v.placa), G: t(v.numero, 'c t'), H: t(v.factura || 'NO REGISTRA'), I: c(U.num(lit, 2), 'd t'), J: c(U.num(bs, 2), 'c t'), K: t(pr, 'c t') }
+          : { A: t(U.fecha(v.fecha), 'c t'), B: t(v.cliente), C: t(v.numero, 'c t'), D: t(v.factura), E: c(U.num(lit, 2), 'd t'), F: c(U.num(bs, 2), 'c t'), G: t(pr, 'c t'), H: t(v.conductor), I: t(v.ci), J: t(v.placa) };
+        h += X.filaXL(COLS, 15, fila).replace('<tr', `<tr class="fila-vale" data-vale="${U.esc(v.id)}"`);
       });
-      const ft = { A: c('TOTAL', 'b c t', { bg: '92D050' }) };
-      gs.forEach((_, i) => { ft[COLS[1 + i * 2]] = c(num(tot[i].lit, 2), 'b d t', { bg: '92D050' }); ft[COLS[2 + i * 2]] = c(num(tot[i].bs, 2), 'b d t', { bg: '92D050' }); });
-      R(15.75, ft);
-      return { html: vacioMes + `<table class="xl">${X.colgroup([14.43, ...gs.flatMap(() => [13, 14])])}<tbody>${h}</tbody></table><p class="ayuda">${ayuda}</p>` };
+      if (!lista.length) R(15, { A: c(`Todavía no hay vales cargados en ${U.esc(tituloMes.toLowerCase())}.`, 't s9', { s: COLS.length }) });
+      R(8, {});
+      const gs = ['diesel', 'gasolina', 'gnv'].filter((g) => tot[g] || gruposMes.includes(g));
+      const [cL, cB] = cons ? ['I', 'J'] : ['E', 'F'];
+      gs.forEach((g) => {
+        const x = tot[g] || { lit: 0, bs: 0 };
+        R(15, { [cons ? 'E' : 'A']: c(`TOTAL GENERAL DE VENTAS (${PROD_VALE[g]})`, 'b t', { s: 4, bg: '92D050' }), [cL]: c(U.num(x.lit, 2), 'b d t', { bg: '92D050' }), [cB]: c(U.num(x.bs, 2), 'b c t', { bg: '92D050' }) });
+      });
+      // Totales por cliente (como los cuadros de abajo de su Excel)
+      const colorDe = { diesel: '#95B3D7', gasolina: '#D99694', gnv: '#CCFF99' };
+      const nomDe = { diesel: 'DIESEL (DO)', gasolina: 'GASOLINA (GE)', gnv: 'GNV' };
+      const cuadros = gs.filter((g) => tot[g]).map((g) => {
+        const filas = Object.values(porCli).filter((x) => x.g === g).sort((a, b) => a.cli.localeCompare(b.cli));
+        return `<table class="xl mini-xl"><tr><td class="b t" style="background:${colorDe[g]}">${nomDe[g]}</td><td class="b c t">LITROS</td><td class="b c t">IMPORTE (Bs.)</td></tr>
+          ${filas.map((x) => `<tr><td class="t">${U.esc(x.cli)}</td><td class="d t">${U.num(x.lit, 2)}</td><td class="d t">${U.num(x.bs, 2)}</td></tr>`).join('')}
+          <tr><td class="b d t">TOTAL</td><td class="b d t" style="background:#92D050">${U.num(tot[g].lit, 2)}</td><td class="b d t" style="background:#92D050">${U.num(tot[g].bs, 2)}</td></tr></table>`;
+      }).join('');
+      // Control: litros de los vales contra lo anotado en el Arqueo general diario
+      const campo = cons ? (s) => C.n(s.consumo) : (s) => C.n(s.anticipado) + C.n(s.instructivo);
+      const difs = [];
+      dias.forEach((f) => ['diesel', 'gasolina', 'gnv'].forEach((g) => {
+        const p = dia[f] && dia[f].calc.porGrupo[g]; const enCierre = p ? campo(p.salidas || {}) : 0; const enVales = porDia[f + '|' + g] || 0;
+        if ((p || enVales) && Math.abs(enCierre - enVales) > 0.005) difs.push(`<li>${U.fecha(f)} · ${PROD_VALE[g]}: vales ${U.num(enVales, 2)} L; arqueo general ${dia[f] ? U.num(enCierre, 2) + ' L' : 'sin cierre'}</li>`);
+      }));
+      const nombreCampo = cons ? '«Consumo propio»' : '«Pre pagos» (más instructivo)';
+      const html = `<div class="acciones-hoja"><button class="primario" id="vale-nuevo">+ Agregar vale</button>${anulados ? `<span class="ayuda">${anulados} vale(s) anulado(s) no se muestran.</span>` : ''}</div>
+        ${difs.length ? `<div class="aviso amarillo"><b>Los litros de los vales no coinciden con ${nombreCampo} del Arqueo general diario:</b><ul>${difs.join('')}</ul></div>` : ''}
+        <table class="xl tabla-vales">${X.colgroup(cols.map((x) => x[1]))}<tbody>${h}</tbody></table>
+        <div class="cuadros-vales">${cuadros}</div>
+        <p class="ayuda">Cada vale lo cargan el supervisor o el administrador con «Agregar vale». Para corregir o anular un vale, tóquelo en la tabla. El importe es litros × precio del día (hoja PRECIOS).</p>`;
+      return { html, despues: (raiz) => {
+        const b = raiz.querySelector('#vale-nuevo'); if (b) b.onclick = () => editarVale(tipo, null);
+        raiz.querySelectorAll('tr.fila-vale').forEach((tr) => (tr.onclick = () => editarVale(tipo, vales.find((v) => v.id === tr.dataset.vale))));
+      } };
+    }
+
+    async function editarVale(tipo, v) {
+      if (!tablaVales) { U.toast('Falta ejecutar en Supabase el archivo supabase/migracion_2026-12-08_vales.sql', 'error'); return; }
+      const cons = tipo === 'consumo';
+      const previos = vales.filter((x) => x.tipo === tipo);
+      const unicos = (k) => [...new Set(previos.map((x) => x[k]).filter(Boolean))].sort();
+      const dl = (id, k) => `<datalist id="${id}">${unicos(k).map((x) => `<option value="${U.esc(x)}">`).join('')}</datalist>`;
+      const val = (k) => U.esc(v ? v[k] ?? '' : '');
+      const gs = ['diesel', 'gasolina', 'gnv'].filter((g) => gruposMes.includes(g) || (v && v.grupo === g));
+      const ultimo = previos[previos.length - 1] || {};
+      const html = `<div class="form-grid">
+        <label class="campo"><span>Fecha de retiro</span><input type="date" name="fecha" value="${v ? v.fecha : (U.hoy().slice(0, 7) === mes ? U.hoy() : desde)}"></label>
+        <label class="campo"><span>Producto</span><select name="grupo">${gs.map((g) => `<option value="${g}"${(v ? v.grupo : ultimo.grupo) === g ? ' selected' : ''}>${PROD_VALE[g]}</option>`).join('')}</select></label>
+        ${cons ? `<label class="campo"><span>Unidad de origen</span><input name="unidad" list="dl-unidad" value="${val('unidad')}" placeholder="DCOR, DRSB…">${dl('dl-unidad', 'unidad')}</label>` : ''}
+        <label class="campo"><span>Cliente</span><input name="cliente" list="dl-cliente" value="${val('cliente')}" placeholder="${cons ? 'DCSC, DRSB…' : 'Institución'}">${dl('dl-cliente', 'cliente')}</label>
+        <label class="campo"><span>N° de vale</span><input name="numero" value="${val('numero')}"></label>
+        <label class="campo"><span>Factura</span><input name="factura" value="${val('factura')}" placeholder="${cons ? 'NO REGISTRA' : ''}"></label>
+        <label class="campo"><span>Litros (m³ si es GNV)</span><input name="litros" type="number" step="0.001" min="0" inputmode="decimal" value="${val('litros')}"></label>
+        <label class="campo"><span>C.I. del conductor</span><input name="ci" list="dl-ci" value="${val('ci')}">${dl('dl-ci', 'ci')}</label>
+        <label class="campo"><span>Nombre del conductor</span><input name="conductor" list="dl-conductor" value="${val('conductor')}">${dl('dl-conductor', 'conductor')}</label>
+        <label class="campo"><span>Placa</span><input name="placa" list="dl-placa" value="${val('placa')}">${dl('dl-placa', 'placa')}</label>
+        <label class="campo ancho"><span>Observaciones</span><input name="observaciones" value="${val('observaciones')}"></label>
+        </div><p class="ayuda" id="vale-importe"></p>`;
+      const botones = [{ texto: 'Cancelar', valor: null }];
+      if (v) botones.push({ texto: 'Anular vale', valor: 'anular', clase: 'peligro' });
+      botones.push({ texto: v ? 'Guardar cambios' : 'Guardar vale', valor: 'guardar', clase: 'primario' });
+      const r = await U.dialogo({
+        titulo: (v ? 'Corregir vale' : 'Nuevo vale') + (cons ? ' de consumo propio' : ' pre-pago'), html, botones, ancho: true,
+        alAbrir: (d) => {
+          const q = (n) => d.querySelector(`[name=${n}]`);
+          const imp = () => { const lit = C.n(q('litros').value); const pr = q('fecha').value ? precioVale({ grupo: q('grupo').value, fecha: q('fecha').value }) : 0; d.querySelector('#vale-importe').textContent = lit ? `Importe: ${U.num(lit, 2)} × ${U.num(pr, 2)} = Bs ${U.num(C.r2(lit * pr), 2)} (precio del ${U.fecha(q('fecha').value)})` : ''; };
+          ['litros', 'fecha', 'grupo'].forEach((n) => q(n).addEventListener('input', imp)); imp();
+          // Al escribir un C.I. ya usado, completa el nombre (y la placa si está vacía)
+          q('ci').addEventListener('change', () => { const x = [...previos].reverse().find((p) => p.ci && p.ci === q('ci').value.trim()); if (x) { if (!q('conductor').value) q('conductor').value = x.conductor || ''; if (!q('placa').value) q('placa').value = x.placa || ''; } });
+        },
+        validar: (valor, d) => {
+          if (valor !== 'guardar') return null;
+          const q = (n) => d.querySelector(`[name=${n}]`).value.trim();
+          if (!q('fecha')) return 'Indica la fecha de retiro.';
+          if (!q('cliente')) return 'Indica el cliente.';
+          if (!q('numero')) return 'Indica el número de vale.';
+          if (!(C.n(q('litros')) > 0)) return 'Los litros deben ser mayores que cero.';
+          const dup = vales.find((x) => x.tipo === tipo && !x.anulado && x.id !== (v && v.id) && String(x.numero).trim() === q('numero') && x.cliente === q('cliente'));
+          if (dup) return `Ya existe el vale ${q('numero')} de ${q('cliente')} (${U.fecha(dup.fecha)}).`;
+          return null;
+        },
+      });
+      if (!r) return;
+      try {
+        if (r.valor === 'anular') {
+          const motivo = await U.pedirTexto('Anular vale ' + v.numero, 'Motivo de la anulación', { textoBoton: 'Anular' });
+          if (!motivo) return;
+          await S.db.actualizar('vales', v.id, { anulado: true, motivo_cambio: 'Anulado: ' + motivo });
+          U.toast('Vale anulado.');
+        } else {
+          const d = r.datos; const t = (k) => (d[k] || '').trim() || null;
+          const fila = { tipo, fecha: d.fecha, cliente: t('cliente'), unidad: cons ? t('unidad') : null, numero: t('numero'), factura: t('factura'), litros: C.n(d.litros), grupo: d.grupo, conductor: t('conductor'), ci: t('ci'), placa: t('placa'), observaciones: t('observaciones') };
+          if (v) {
+            const motivo = await U.pedirTexto('Corregir vale ' + v.numero, 'Motivo de la corrección', { textoBoton: 'Guardar' });
+            if (!motivo) return;
+            await S.db.actualizar('vales', v.id, { ...fila, motivo_cambio: motivo });
+          } else await S.db.insertar('vales', { ...fila, estacion_id: 1, registrado_por: (S.db.perfil() || {}).nombre || null });
+          U.toast('Vale guardado.');
+        }
+        await V.consolidado(cont);
+      } catch (e) { U.toast(e.message, 'error'); }
     }
 
     function hojaPendiente(hj) {
@@ -813,8 +921,11 @@
       if (id === 'ro') return hojaRecibo('ro');
       if (id === 'postpagos') return hojaPostPagos();
       if (id === 'anticipado') return hojaAnticipado();
-      if (id === 'consumo') return hojaTotalesDia('REGISTRO CONSUMO PROPIO', (s) => C.n(s.consumo), 'Litros de «Consumo propio» anotados en el Arqueo general diario de cada día, por el precio del día. El detalle de cada vale (unidad, conductor, placa, N° de vale) sigue en su Excel.');
-      if (id === 'vales') return hojaTotalesDia('REGISTRO VALES PRE PAGO', (s) => C.n(s.anticipado) + C.n(s.instructivo), 'Litros de «Pre pagos» (más instructivo) anotados en el Arqueo general diario de cada día, por el precio del día. El detalle de cada vale (cliente, N° de vale, factura, conductor) sigue en su Excel.');
+      if (id === 'consumo' || id === 'vales') {
+        const r = hojaVales(id === 'consumo' ? 'consumo' : 'prepago');
+        if (!tablaVales) r.html = '<div class="aviso amarillo"><b>Para cargar vales falta preparar la base de datos.</b> Ejecute en Supabase el archivo <code>supabase/migracion_2026-12-08_vales.sql</code>.</div>' + r.html;
+        return r;
+      }
       return hojaPendiente(hj);
     }
 
