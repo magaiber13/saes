@@ -86,9 +86,9 @@
         <h3>Precios usados en este arqueo</h3>
         <p class="ayuda">Se guardaron al crear el arqueo. Cámbialos solo si el precio registrado era incorrecto; el cambio queda en la auditoría.</p>
         <div class="fila-campos">
-          <label class="campo"><span>Nacional (Bs)</span><input type="number" step="0.01" min="0.01" data-p="nac" value="${val(precios.nac)}"></label>
-          ${liquido ? `<label class="campo"><span>Internacional (Bs)</span><input type="number" step="0.01" min="0.01" data-p="intl" value="${val(precios.intl)}"></label>` : ''}
-          ${prod.referencial ? `<label class="campo"><span>Referencial (Bs)</span><input type="number" step="0.01" min="0.01" data-p="ref" value="${val(precios.ref)}"></label>` : ''}
+          <label class="campo"><span>Nacional (Bs)</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.01" min="0.01" inputmode="decimal" data-p="nac" value="${val(precios.nac)}"></label>
+          ${liquido ? `<label class="campo"><span>Internacional (Bs)</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.01" min="0.01" inputmode="decimal" data-p="intl" value="${val(precios.intl)}"></label>` : ''}
+          ${prod.referencial ? `<label class="campo"><span>Referencial (Bs)</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.01" min="0.01" inputmode="decimal" data-p="ref" value="${val(precios.ref)}"></label>` : ''}
         </div>
       </section>` : '';
 
@@ -99,19 +99,19 @@
             <div class="manguera">
               <div class="manguera-titulo">Manguera ${U.esc(l)}</div>
               <div class="fila-campos">
-                <label class="campo"><span>Lectura inicial</span><input type="number" step="0.001" inputmode="decimal" data-m="${d.id}|${l}|ini" value="${val(m.ini)}"></label>
-                <label class="campo"><span>Lectura final</span><input type="number" step="0.001" inputmode="decimal" data-m="${d.id}|${l}|fin" value="${val(m.fin)}"></label>
+                <label class="campo"><span>Lectura inicial</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" inputmode="decimal" data-m="${d.id}|${l}|ini" value="${val(m.ini)}"></label>
+                <label class="campo"><span>Lectura final</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" inputmode="decimal" data-m="${d.id}|${l}|fin" value="${val(m.fin)}"></label>
               </div>
               <div class="manguera-res" data-r="m-${d.id}-${l}">0,000 ${U.esc(prod.unidad)}</div>
             </div>`; }).join('')}</div>
         </div>`).join('')}
       <div class="fila-campos">
-        <label class="campo"><span>${unidadPal} en vales / prepago</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="vales" value="${val(datos.vales ?? 0)}"></label>
-        <label class="campo"><span>${unidadPal} en vales de consumo propio</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="consumo" value="${val(datos.consumo ?? 0)}"></label>
-        ${prod.calibracion ? `<label class="campo"><span>${unidadPal} en calibración</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="calibracion" value="${val(datos.calibracion ?? 0)}"></label>` : ''}
-        <label class="campo"><span>${unidadPal} en muestras ANH</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="muestras" value="${val(datos.muestras ?? 0)}" title="Muestras que se lleva la ANH para control de calidad"></label>
-        <label class="campo"><span>${unidadPal} a precio internacional</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="intl" value="${val(datos.intl ?? 0)}"></label>
-        ${prod.referencial ? `<label class="campo"><span>Litros a precio referencial</span><input type="number" step="0.001" min="0" inputmode="decimal" data-k="refLitros" value="${val(datos.refLitros ?? 0)}"></label>` : ''}
+        <label class="campo"><span>${unidadPal} en vales / prepago</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="vales" value="${val(datos.vales ?? 0)}"></label>
+        <label class="campo"><span>${unidadPal} en vales de consumo propio</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="consumo" value="${val(datos.consumo ?? 0)}"></label>
+        ${prod.calibracion ? `<label class="campo"><span>${unidadPal} en calibración</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="calibracion" value="${val(datos.calibracion ?? 0)}"></label>` : ''}
+        <label class="campo"><span>${unidadPal} en muestras ANH</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="muestras" value="${val(datos.muestras ?? 0)}" title="Muestras que se lleva la ANH para control de calidad"></label>
+        <label class="campo"><span>${unidadPal} a precio internacional</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="intl" value="${val(datos.intl ?? 0)}"></label>
+        ${prod.referencial ? `<label class="campo"><span>Litros a precio referencial</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="refLitros" value="${val(datos.refLitros ?? 0)}"></label>` : ''}
       </div>
       <div class="lectura-resumen">
         <div><span>Total despachado</span><b data-r="total"></b></div>
@@ -122,23 +122,23 @@
         <div class="destacado"><span>Total a cobrar <small data-r="exacto"></small></span><b data-r="esperado"></b></div>
       </div>` : `
       <div class="fila-campos">
-        <label class="campo destacado-glp"><span>Stock total de garrafas</span><input type="number" min="1" step="1" inputmode="numeric" data-g="stock" value="${val(datos.glp && datos.glp.stock)}" placeholder="Ej: 400"></label>
+        <label class="campo destacado-glp"><span>Stock total de garrafas</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="1" step="1" inputmode="numeric" data-g="stock" value="${val(datos.glp && datos.glp.stock)}" placeholder="Ej: 400"></label>
       </div>
       <div class="sub-bloque"><h4>Saldo inicial</h4><div class="fila-campos">
-        <label class="campo"><span>Llenas</span><input type="number" min="0" step="1" inputmode="numeric" data-g="iniLlenas" value="${val(datos.glp ? datos.glp.iniLlenas : 0)}"></label>
-        <label class="campo"><span>Vacías</span><input type="number" min="0" step="1" inputmode="numeric" data-g="iniVacias" value="${val(datos.glp ? datos.glp.iniVacias : 0)}"></label>
+        <label class="campo"><span>Llenas</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="0" step="1" inputmode="numeric" data-g="iniLlenas" value="${val(datos.glp ? datos.glp.iniLlenas : 0)}"></label>
+        <label class="campo"><span>Vacías</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="0" step="1" inputmode="numeric" data-g="iniVacias" value="${val(datos.glp ? datos.glp.iniVacias : 0)}"></label>
       </div><div class="estado-stock" data-r="stock-ini"></div></div>
-      <div class="fila-campos"><label class="campo"><span>Garrafas llenas recepcionadas</span><input type="number" min="0" step="1" inputmode="numeric" data-g="recep" value="${val(datos.glp ? datos.glp.recep : 0)}"></label></div>
+      <div class="fila-campos"><label class="campo"><span>Garrafas llenas recepcionadas</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="0" step="1" inputmode="numeric" data-g="recep" value="${val(datos.glp ? datos.glp.recep : 0)}"></label></div>
       <div class="sub-bloque"><h4>Saldo final</h4><div class="fila-campos">
-        <label class="campo"><span>Llenas</span><input type="number" min="0" step="1" inputmode="numeric" data-g="finLlenas" value="${val(datos.glp ? datos.glp.finLlenas : 0)}"></label>
-        <label class="campo"><span>Vacías</span><input type="number" min="0" step="1" inputmode="numeric" data-g="finVacias" value="${val(datos.glp ? datos.glp.finVacias : 0)}"></label>
+        <label class="campo"><span>Llenas</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="0" step="1" inputmode="numeric" data-g="finLlenas" value="${val(datos.glp ? datos.glp.finLlenas : 0)}"></label>
+        <label class="campo"><span>Vacías</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="0" step="1" inputmode="numeric" data-g="finVacias" value="${val(datos.glp ? datos.glp.finVacias : 0)}"></label>
       </div><div class="estado-stock" data-r="stock-fin"></div></div>
       <div class="lectura-resumen">
         <div><span>Garrafas vendidas</span><b data-r="vendidas"></b></div>
         <div class="destacado"><span>Total a cobrar <small data-r="glp-formula"></small></span><b data-r="esperado"></b></div>
       </div>
       <div class="sub-bloque"><h4>Control de facturas</h4><div class="fila-campos">
-        <label class="campo"><span>N.º de factura inicial</span><input type="number" min="1" step="1" inputmode="numeric" data-g="factIni" value="${val(datos.glp && datos.glp.factIni)}"></label>
+        <label class="campo"><span>N.º de factura inicial</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="1" step="1" inputmode="numeric" data-g="factIni" value="${val(datos.glp && datos.glp.factIni)}"></label>
         <label class="campo"><span>Factura final</span><input type="text" readonly data-r="fact-ultima"></label>
         <label class="campo"><span>Siguiente factura</span><input type="text" readonly data-r="fact-sig"></label>
       </div></div>`;
@@ -156,16 +156,16 @@
         <div class="sub-bloque">
           <h4>Pago con tarjeta / POS</h4>
           <div class="segmentado"><button type="button" data-posmodo="total">Ya tengo el total</button><button type="button" data-posmodo="suma">Sumar cobros</button></div>
-          <label class="campo"><span>Ventas cobradas por POS (Bs)</span><input type="number" step="0.01" min="0" inputmode="decimal" data-k="pos" value="${val(datos.pos ?? 0)}"></label>
+          <label class="campo"><span>Ventas cobradas por POS (Bs)</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.01" min="0" inputmode="decimal" data-k="pos" value="${val(datos.pos ?? 0)}"></label>
           <div data-pos-suma hidden>
-            <div class="fila-campos"><label class="campo"><span>Nuevo cobro (Bs)</span><input type="number" step="0.01" min="0.01" inputmode="decimal" data-pos-nuevo placeholder="0,00"></label><button type="button" data-pos-agregar>Agregar</button></div>
+            <div class="fila-campos"><label class="campo"><span>Nuevo cobro (Bs)</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.01" min="0.01" inputmode="decimal" data-pos-nuevo placeholder="0,00"></label><button type="button" data-pos-agregar>Agregar</button></div>
             <div class="lista-pos" data-pos-lista></div>
           </div>
         </div>
         <div class="sub-bloque">
           <h4>Conteo de efectivo</h4>
           <div class="grilla-cortes">${S.DENOMS.map((d) => `
-            <label class="corte-item"><span>Bs ${denomTxt(d)}</span><input type="number" min="0" step="1" inputmode="numeric" data-c="${d}" value="${val(datos.cortes[d] ?? 0)}" aria-label="Cantidad de Bs ${denomTxt(d)}"><small data-r="c-${d}">Bs 0,00</small></label>`).join('')}
+            <label class="corte-item"><span>Bs ${denomTxt(d)}</span><input type="text" data-num autocomplete="off" enterkeyhint="next" min="0" step="1" inputmode="numeric" data-c="${d}" value="${val(datos.cortes[d] ?? 0)}" aria-label="Cantidad de Bs ${denomTxt(d)}"><small data-r="c-${d}">Bs 0,00</small></label>`).join('')}
           </div>
           <div class="total-efectivo"><span>Total en efectivo</span><b data-r="efectivo"></b></div>
         </div>
@@ -195,14 +195,18 @@
       }
     }
 
+    // Valor de un campo: en los numéricos la coma decimal (teclado del iPhone en
+    // español) se guarda como punto, igual que antes con los campos de tipo número.
+    const vc = (el) => (el.hasAttribute('data-num') ? el.value.replace(',', '.') : el.value);
     function leer() {
       const d = { ...datos };
-      $$('[data-k]').forEach((el) => (d[el.dataset.k] = el.value));
+      $$('[data-k]').forEach((el) => (d[el.dataset.k] = vc(el)));
       if (liquido) {
-        d.mangueras = datos.mangueras.map((m) => ({ ...m, ini: ($(`[data-m="${m.disp}|${m.lado}|ini"]`) || {}).value ?? m.ini, fin: ($(`[data-m="${m.disp}|${m.lado}|fin"]`) || {}).value ?? m.fin }));
+        const vm = (sel, def) => { const el = $(sel); return el ? vc(el) : def; };
+        d.mangueras = datos.mangueras.map((m) => ({ ...m, ini: vm(`[data-m="${m.disp}|${m.lado}|ini"]`, m.ini), fin: vm(`[data-m="${m.disp}|${m.lado}|fin"]`, m.fin) }));
       } else {
         d.glp = {};
-        $$('[data-g]').forEach((el) => (d.glp[el.dataset.g] = el.value));
+        $$('[data-g]').forEach((el) => (d.glp[el.dataset.g] = vc(el)));
       }
       d.cortes = {};
       $$('[data-c]').forEach((el) => (d.cortes[el.dataset.c] = Math.max(0, Math.trunc(C.n(el.value)))));
@@ -211,7 +215,7 @@
     }
     function leerPrecios() {
       const p = { ...precios };
-      $$('[data-p]').forEach((el) => (p[el.dataset.p] = el.value === '' ? null : C.r2(C.n(el.value))));
+      $$('[data-p]').forEach((el) => (p[el.dataset.p] = el.value === '' ? null : C.r2(C.n(vc(el)))));
       return p;
     }
 
@@ -260,7 +264,7 @@
 
     // ----- Eventos -----
     cont.addEventListener('input', (e) => {
-      if (e.target.matches('[data-c]')) e.target.value = String(e.target.value).replace(/[^\d]/g, '');
+      if (e.target.matches('[data-num]')) limpiarNumero(e.target);
       if (e.target.matches('[data-pos-nuevo]')) return;
       recalcular();
     });
@@ -277,8 +281,24 @@
       else if (b.hasAttribute('data-bcb-abrir')) S.abrirVerificador();
     });
     cont.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.matches('[data-pos-nuevo]')) { e.preventDefault(); agregarPos(); }
+      if (e.key !== 'Enter') return;
+      if (e.target.matches('[data-pos-nuevo]')) { e.preventDefault(); agregarPos(); return; }
+      // Enter / "Siguiente" del teclado del celular: pasa al siguiente campo numérico
+      if (e.target.matches('[data-num]')) { e.preventDefault(); siguienteCampo(e.target); }
     });
+    // Deja solo dígitos y, en los campos con decimales, una sola coma o punto.
+    function limpiarNumero(el) {
+      const dec = el.getAttribute('inputmode') === 'decimal';
+      const v = String(el.value);
+      let limpio = v.replace(dec ? /[^\d.,]/g : /\D/g, '');
+      if (dec) { const i = limpio.search(/[.,]/); if (i >= 0) limpio = limpio.slice(0, i + 1) + limpio.slice(i + 1).replace(/[.,]/g, ''); }
+      if (limpio !== v) el.value = limpio;
+    }
+    function siguienteCampo(el) {
+      const lista = $$('[data-num]').filter((x) => !x.readOnly && !x.disabled && x.offsetParent !== null && !x.matches('[data-pos-nuevo]'));
+      const sig = lista[lista.indexOf(el) + 1];
+      if (sig) sig.focus(); else el.blur();
+    }
     function agregarPos() {
       const inp = $('[data-pos-nuevo]'); const v = C.n(inp.value);
       if (!(v > 0) || !C.dosDecimales(v)) { U.toast('Escribe un importe mayor que cero con hasta dos decimales.', 'error'); inp.focus(); return; }
