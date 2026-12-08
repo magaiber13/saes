@@ -15,8 +15,8 @@
       { ruta: 'llamadas', t: 'Llamadas de atención', roles: TODOS, i: 'sobre' },
     ] },
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
-      { ruta: 'consolidado', t: 'Libro del mes', roles: GEST, i: 'hoja' },
-      { ruta: 'cierres', t: 'Arqueo general diario', roles: GEST, i: 'tabla' },
+      { ruta: 'cierres', t: 'Arqueo general diario (cargar el día)', roles: GEST, i: 'tabla' },
+      // + una opción por cada pestaña del Consolidado (S.HOJAS_CONSOLIDADO, en v-consolidado.js)
     ] },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
       { ruta: 'depositos', t: 'Depósitos', roles: GEST, i: 'banco' },
@@ -101,12 +101,17 @@
 
   function pintarMarco(ruta) {
     const p = yo();
-    const activo = (m) => ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
+    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
     const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
-    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}">${ico(m.i)}<span>${U.esc(m.t)}</span></a>`;
+    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}</span></a>`;
+    // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel
+    const hojaAct = ruta === 'consolidado' ? (S.query().hoja || 'arq') : null;
+    const mesAct = ruta === 'consolidado' && S.query().mes ? '&mes=' + S.query().mes : '';
+    const itemsDe = (m) => (m.g !== 'liquidos' ? m.items : [...m.items, ...(S.HOJAS_CONSOLIDADO || []).map((h) => ({
+      ruta: `consolidado?hoja=${h.id}${mesAct}`, hoja: h.id, t: h.t, roles: GEST, i: h.listo ? 'hoja' : 'lista', pend: !h.listo, act: hojaAct === h.id }))]);
     const menu = MENU.map((m) => {
       if (!m.g) return m.roles.includes(p.rol) ? enlace(m) : '';
-      const hijos = m.items.filter((x) => x.roles.includes(p.rol));
+      const hijos = itemsDe(m).filter((x) => x.roles.includes(p.rol));
       if (!hijos.length) return '';
       const tieneActivo = hijos.some(activo);
       const abierto = tieneActivo || abiertos[m.g];

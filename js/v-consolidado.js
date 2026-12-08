@@ -40,6 +40,7 @@
     { id: 'anhdo', t: 'ANH DIESEL', paso: 3, d: 'Reporte mensual para la ANH del diésel: saldos, recepciones, ventas y lecturas de totalizadores.' },
     { id: 'precios', t: 'PRECIOS', listo: true },
   ];
+  S.HOJAS_CONSOLIDADO = HOJAS;
   const PASOS = { 2: 'el paso 2 (hojas que se calculan solas)', 3: 'el paso 3 (recepciones, tanques y varillaje)', 4: 'el paso 4 (vales, consumo propio, post pago y pago anticipado)', 5: 'el paso 5 (libro de ventas)' };
 
   // Colores de la hoja METTERS por producto: cabecera de máquina, cabecera de manguera y lecturas de cada manguera
@@ -500,6 +501,8 @@
       caja.innerHTML = r.html;
       if (r.despues) r.despues(caja);
       history.replaceState(null, '', `#/consolidado?mes=${mes}&hoja=${id}`);
+      // marca la hoja en el menú lateral y conserva el mes en sus enlaces
+      document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
     };
     const mover = (paso) => { const i = HOJAS.findIndex((h) => h.id === hojaId); const j = (i + paso + HOJAS.length) % HOJAS.length; mostrarHoja(HOJAS[j].id); };
     $('#sel-hoja').onchange = (e) => mostrarHoja(e.target.value);

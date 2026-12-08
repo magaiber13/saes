@@ -416,3 +416,4 @@ dialog.dialogo form { padding: 20px; }
 .dia-xl { margin: 14px 0 4px; font-weight: 600; font-size: .92rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .dia-xl.sin { font-weight: 400; color: #666; margin: 6px 0; }
 .hoja-pendiente { max-width: 640px; padding: 18px 8px; } .hoja-pendiente h2 { margin-top: 0; }
+.lateral .grupo-items a.pend { color: #6f8590; font-style: italic; }
