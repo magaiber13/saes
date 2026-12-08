@@ -4,21 +4,47 @@
   const V = (S.vistas = S.vistas || {});
   const yo = () => S.db.perfil();
 
+  // Menú lateral por grupos que se despliegan (estilo del menú de Hydra)
+  const TODOS = ['operador', 'supervisor', 'administrador'], GEST = ['supervisor', 'administrador'], ADM = ['administrador'];
   const MENU = [
-    { ruta: 'panel', t: 'Panel', roles: ['operador', 'supervisor', 'administrador'], i: '◧' },
-    { ruta: 'arqueo/nuevo', t: 'Nuevo arqueo', roles: ['operador', 'supervisor', 'administrador'], i: '＋' },
-    { ruta: 'arqueos', t: 'Historial de arqueos', roles: ['operador', 'supervisor', 'administrador'], i: '☰' },
-    { ruta: 'faltantes', t: 'Historial de faltantes', roles: ['operador', 'supervisor', 'administrador'], i: '!' },
-    { ruta: 'llamadas', t: 'Llamadas de atención', roles: ['operador', 'supervisor', 'administrador'], i: '✉' },
-    { ruta: 'cierres', t: 'Arqueo general diario', roles: ['supervisor', 'administrador'], i: '▦' },
-    { ruta: 'depositos', t: 'Depósitos', roles: ['supervisor', 'administrador'], i: '🏦' },
-    { ruta: 'reportes', t: 'Reportes', roles: ['supervisor', 'administrador'], i: '▤' },
-    { ruta: 'precios', t: 'Precios', roles: ['supervisor', 'administrador'], i: 'Bs' },
-    { ruta: 'usuarios', t: 'Usuarios', roles: ['administrador'], i: '👥' },
-    { ruta: 'auditoria', t: 'Auditoría', roles: ['administrador'], i: '🔍' },
-    { ruta: 'configuracion', t: 'Configuración', roles: ['administrador'], i: '⚙' },
-    { ruta: 'cuenta', t: 'Mi cuenta', roles: ['operador', 'supervisor', 'administrador'], i: '👤' },
+    { ruta: 'panel', t: 'Inicio', roles: TODOS, i: 'inicio' },
+    { g: 'arqueos', t: 'Arqueos', i: 'arqueos', items: [
+      { ruta: 'arqueo/nuevo', t: 'Nuevo arqueo', roles: TODOS, i: 'mas' },
+      { ruta: 'arqueos', t: 'Historial de arqueos', roles: TODOS, i: 'lista' },
+      { ruta: 'faltantes', t: 'Historial de faltantes', roles: TODOS, i: 'alerta' },
+      { ruta: 'llamadas', t: 'Llamadas de atención', roles: TODOS, i: 'sobre' },
+    ] },
+    { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
+      { ruta: 'cierres', t: 'Arqueo general diario', roles: GEST, i: 'tabla' },
+    ] },
+    { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
+      { ruta: 'depositos', t: 'Depósitos', roles: GEST, i: 'banco' },
+      { ruta: 'reportes', t: 'Reportes', roles: GEST, i: 'grafico' },
+    ] },
+    { g: 'admin', t: 'Administración', i: 'monitor', items: [
+      { ruta: 'precios', t: 'Precios', roles: GEST, i: 'precio' },
+      { ruta: 'usuarios', t: 'Usuarios', roles: ADM, i: 'usuarios' },
+      { ruta: 'auditoria', t: 'Auditoría', roles: ADM, i: 'lupa' },
+      { ruta: 'configuracion', t: 'Configuración', roles: ADM, i: 'engranaje' },
+    ] },
+    { ruta: 'cuenta', t: 'Mi cuenta', roles: TODOS, i: 'usuario' },
   ];
+  const P_nombre = (n) => String(n || '').replace(/^\s*estaci[oó]n de servicio\s*/i, 'E.S. ').toUpperCase();
+  // Íconos de línea (SVG) para el menú
+  const ICO = {
+    inicio: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+    arqueos: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/>',
+    mas: '<path d="M12 5v14M5 12h14"/>', lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    alerta: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17v.01"/>', sobre: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    hoja: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', tabla: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 10h18M10 4v16"/>',
+    banco: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18"/>', grafico: '<path d="M4 20V10M10 20V4M16 20v-7M3 20h18"/>',
+    monitor: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>', precio: '<path d="M20 12l-8 8-9-9V3h8z"/><path d="M7.5 7.5h.01"/>',
+    usuarios: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4a3 3 0 010 6M21 20c0-2.6-1.6-4.8-4-5.6"/>',
+    lupa: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>', engranaje: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>', libro: '<path d="M4 4h10a4 4 0 014 4v12H8a4 4 0 01-4-4z"/><path d="M8 4v12"/>',
+    flecha: '<path d="M15 6l-6 6 6 6"/>',
+  };
+  const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n] || ''}</svg>`;
 
   const RUTAS = [
     { re: /^$|^inicio$/, v: 'inicio', publico: true },
@@ -73,25 +99,59 @@
 
   function pintarMarco(ruta) {
     const p = yo();
-    const items = MENU.filter((m) => m.roles.includes(p.rol));
     const activo = (m) => ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
+    const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
+    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}">${ico(m.i)}<span>${U.esc(m.t)}</span></a>`;
+    const menu = MENU.map((m) => {
+      if (!m.g) return m.roles.includes(p.rol) ? enlace(m) : '';
+      const hijos = m.items.filter((x) => x.roles.includes(p.rol));
+      if (!hijos.length) return '';
+      const tieneActivo = hijos.some(activo);
+      const abierto = tieneActivo || abiertos[m.g];
+      return `<div class="grupo${abierto ? ' abierto' : ''}${tieneActivo ? ' con-activo' : ''}" data-g="${m.g}">
+        <button type="button" class="grupo-cab" aria-expanded="${abierto ? 'true' : 'false'}">${ico(m.i)}<span>${U.esc(m.t)}</span><svg class="flecha" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO.flecha}</svg></button>
+        <div class="grupo-items">${hijos.map(enlace).join('')}</div></div>`;
+    }).join('');
+    const est = S.cat.estacion || {};
     U.$('#app').innerHTML = `
       ${S.db.modo === 'local' ? '<div class="banda-demo">Modo demostración: los datos se guardan solo en este navegador. <a href="LEEME.html" target="_blank">Cómo conectar la base de datos</a></div>' : ''}
-      <header class="barra">
-        <button class="menu-btn" aria-label="Abrir menú" id="btn-menu">☰</button>
-        <a href="#/panel" class="marca"><img src="img/icono.png" alt=""><span>SAES</span></a>
-        <span class="estacion-nombre">${U.esc(S.cat.estacion ? S.cat.estacion.nombre : '')}</span>
-        <span class="usuario"><b>${U.esc(p.nombre)}</b><small>${U.esc(S.ROLES[p.rol])}</small></span>
-        <button class="salir" id="btn-salir">Salir</button>
-      </header>
-      <div class="marco">
-        <nav class="lateral" id="lateral">${items.map((m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}"><span class="ico">${m.i}</span>${U.esc(m.t)}</a>`).join('')}<a href="manuales/manual-${p.rol}.pdf" target="_blank" rel="noopener" class="enlace-manual"><span class="ico">📘</span>Manual de usuario</a></nav>
-        <main id="contenido" tabindex="-1"></main>
+      <div class="marco${localStorage.getItem('saes_menu_cerrado') === '1' ? ' menu-cerrado' : ''}" id="marco">
+        <nav class="lateral" id="lateral" aria-label="Menú principal">
+          <a href="#/panel" class="lat-logo"><img src="img/logo.jpg" alt="SAES"></a>
+          <div class="lat-estacion"><small>Estación de Servicio</small><b>${U.esc(P_nombre(est.nombre))}</b><small>${U.esc((est.ciudad || '').toUpperCase())}</small></div>
+          <div class="lat-menu">${menu}</div>
+          <a href="manuales/manual-${p.rol}.pdf" target="_blank" rel="noopener" class="enlace-manual">${ico('libro')}<span>Manual de usuario</span></a>
+        </nav>
+        <div class="lat-fondo" id="lat-fondo"></div>
+        <div class="cuerpo">
+          <header class="barra">
+            <button class="menu-btn" aria-label="Mostrar u ocultar el menú" id="btn-menu">☰</button>
+            <span class="estacion-nombre">${U.esc(est.nombre || '')}</span>
+            <span class="usuario"><b>${U.esc(p.nombre)}</b><small>${U.esc(S.ROLES[p.rol])}</small></span>
+            <button class="salir" id="btn-salir">Salir</button>
+          </header>
+          <main id="contenido" tabindex="-1"></main>
+        </div>
       </div>
       <button type="button" class="bcb-fab no-imprimir" id="bcb-fab" title="Verificar billete Serie B">💵 <span>Verificar billete</span></button>`;
     U.$('#bcb-fab').onclick = () => S.abrirVerificador();
-    U.$('#btn-menu').onclick = () => U.$('#lateral').classList.toggle('abierto');
-    U.$('#lateral').onclick = (e) => { if (e.target.closest('a')) U.$('#lateral').classList.remove('abierto'); };
+    const movil = () => window.matchMedia('(max-width: 860px)').matches;
+    U.$('#btn-menu').onclick = () => {
+      if (movil()) { U.$('#lateral').classList.toggle('abierto'); U.$('#lat-fondo').classList.toggle('visible'); return; }
+      const cerrado = U.$('#marco').classList.toggle('menu-cerrado');
+      localStorage.setItem('saes_menu_cerrado', cerrado ? '1' : '0');
+    };
+    U.$('#lat-fondo').onclick = () => { U.$('#lateral').classList.remove('abierto'); U.$('#lat-fondo').classList.remove('visible'); };
+    U.$('#lateral').onclick = (e) => {
+      const cab = e.target.closest('.grupo-cab');
+      if (cab) {
+        const g = cab.parentElement; const ab = g.classList.toggle('abierto');
+        cab.setAttribute('aria-expanded', ab ? 'true' : 'false');
+        abiertos[g.dataset.g] = ab; localStorage.setItem('saes_menu', JSON.stringify(abiertos));
+        return;
+      }
+      if (e.target.closest('a')) { U.$('#lateral').classList.remove('abierto'); U.$('#lat-fondo').classList.remove('visible'); }
+    };
     U.$('#btn-salir').onclick = async () => { if (S.hayCambios && !(await U.confirmar('Salir', 'Tienes cambios sin guardar. ¿Salir de todos modos?', 'Salir'))) return; S.hayCambios = false; await S.db.cerrarSesion(); S.ir('inicio'); };
   }
 
