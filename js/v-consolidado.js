@@ -13,7 +13,7 @@
     { id: 'ejemplo', t: 'ejemplo', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio nacional, con las cuentas donde se deposita y el precio del día.' },
     { id: 'arq', t: 'Arq. General D.', listo: true },
     { id: 'analitico', t: 'ANALITICO', listo: true },
-    { id: 'arqcaja', t: 'ARQ. CAJA', paso: 2, d: 'Arqueo de caja de cada día con billetes y monedas en cuatro columnas: ventas nacionales e internacionales de líquidos y de GNV.' },
+    { id: 'arqcaja', t: 'ARQ. CAJA', listo: true },
     { id: 'vta', t: 'VTA. PREC. INT.', color: 'FFFF00', listo: true },
     { id: 'postpagos', t: 'POST PAGOS', paso: 4, d: 'Lista de retiros con post pago (cliente, litros, institución, factura) y el cuadre del día contra el libro IVA.' },
     { id: 'hoja1', t: 'Hoja1', paso: 5, d: 'El libro de ventas IVA descargado de Hydra, tal cual.' },
@@ -514,6 +514,98 @@
       };
     }
 
+    // ---------- ARQ. CAJA: arqueo de caja de un día (billetes y monedas) y ventas acumuladas ----------
+    function hojaArqCaja(hasta) {
+      const COLS = 'ABCDEFGHIJKLMNOPQRST'.split('');
+      const ultimo = conCierre.length ? conCierre[conCierre.length - 1] : dias[0];
+      const tope = hasta && dias.includes(hasta) ? hasta : ultimo;
+      const dT = dia[tope];
+      const liq = (g) => g !== 'gnv';
+      // Billetes y monedas contados en los arqueos del día, separados en líquidos y GNV
+      const cortes = { liq: P.cortesDelDia([]), gnv: P.cortesDelDia([]) };
+      if (dT) {
+        cortes.liq = P.cortesDelDia(dT.arqueos.filter((a) => liq((prodPorId[a.producto_id] || {}).grupo_deposito) && (prodPorId[a.producto_id] || {}).tipo !== 'glp'));
+        cortes.gnv = P.cortesDelDia(dT.arqueos.filter((a) => (prodPorId[a.producto_id] || {}).grupo_deposito === 'gnv'));
+      }
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      const az = (t, o) => c(t, 'b c m w bco dd', { bg: '333399', ...(o || {}) });
+      R(15.75, { A: c(U.esc(P.nombreLargo(estNombre).replace('ESTACIÓN', 'ESTACION')), 'b c s12', { s: 11 }) });
+      R(20.25, { A: c('<u><i>ARQUEO DE CAJA</i></u>', 'b c s16', { s: 11 }) });
+      R(12.75, { A: c('(EXPRESADO EN BOLIVIANOS)', 'b c', { s: 11 }) });
+      R(15.75, { B: c('FECHA:', 'b'), C: c(dT || tope ? U.fecha(tope) : '', 'b gar s11', { bg: 'FFFF00', s: 2 }), I: c('Hrs. 22:00', 'b c') });
+      R(13.5, { B: c('VENTAS NACIONALES', 'b c s9 md', { bg: 'FF6600', s: 9 }), L: c('VENTAS INTERNACIONALES', 'b c s9 md bco', { bg: '008000', s: 9 }) });
+      R(13.5, { B: c('LÍQUIDOS', 'b c md', { bg: 'FFFFCC', s: 4 }), G: c('GNV', 'b c s9 md', { bg: 'FFFFCC', s: 4 }), L: c('LÍQUIDOS', 'b c md', { bg: 'FFFFCC', s: 4 }), Q: c('GNV', 'b c s9 md', { bg: 'FFFFCC', s: 4 }) });
+      const cab = {};
+      ['B', 'G', 'L', 'Q'].forEach((k) => { const i = COLS.indexOf(k); ['MONEDA', 'CORTE', 'ARQUEO', 'IMPORTE Bs.'].forEach((t, j) => (cab[COLS[i + j]] = c(t, 'b c t bco', { bg: '333399' }))); });
+      R(13.5, cab);
+      const bloques = [['B', cortes.liq, true], ['G', cortes.gnv, true], ['L', null, false], ['Q', null, false]];
+      const sumas = {};
+      const filasCortes = S.DENOMS.map((d) => {
+        const o = {};
+        bloques.forEach(([k, ct, hay]) => {
+          const i = COLS.indexOf(k); const n = hay && ct ? ct[d] || 0 : 0;
+          o[COLS[i]] = c(d >= 10 ? 'BILLETES' : 'MONEDA', 't'); o[COLS[i + 1]] = c(U.num(d, 2), 'd t');
+          o[COLS[i + 2]] = c(hay ? U.entero(n) : '', 'd t', { bg: 'FFFFFF' }); o[COLS[i + 3]] = c(hay ? U.num(n * d, 2) : '', 'd t');
+          sumas[k] = (sumas[k] || 0) + n * d;
+        });
+        return o;
+      });
+      // Fila 9: diferencia entre lo contado y lo vendido del día
+      const ventaDia = (gs, campo) => (dT ? gs.reduce((s, g) => s + C.n((dT.calc.porGrupo[g] || {})[campo]), 0) : 0);
+      const gsLiq = gruposMes.filter(liq), gsGnv = gruposMes.filter((g) => g === 'gnv');
+      const efeLiq = ventaDia(gsLiq, 'efectivo'), efeGnv = ventaDia(gsGnv, 'efectivo');
+      const difL = C.r2(sumas.B - efeLiq), difG = C.r2(sumas.G - efeGnv);
+      R(14, { E: c(dT ? U.num(difL, 2) : '', 'd t' + (dT && Math.abs(difL) >= 0.01 ? ' mal' : ''), { bg: 'FFFFCC', title: 'Contado − efectivo a depositar del día (líquidos)' }),
+        J: c(dT && gsGnv.length ? U.num(difG, 2) : '', 'd t', { bg: 'FFFFCC' }) });
+      filasCortes.forEach((o) => R(14, o));
+      R(14, { B: c('TOTAL VENTA NACIONAL', 'b', { s: 3 }), E: c(U.num(sumas.B, 2), 'b d t', { bg: 'FFFF00' }), G: c('TOTAL VENTA NACIONAL', 'b', { s: 3 }), J: c(U.num(sumas.G, 2), 'b d t', { bg: 'FFFF00' }),
+        L: c('TOTAL VENTA INTNAL. LÍQUIDOS', 'b', { s: 3 }), O: c('', 'b d t', { bg: 'FFFF00' }), Q: c('TOTAL VENTA INTNAL. GNV', 'b', { s: 3 }), T: c('', 'b d t', { bg: 'FFFF00' }) });
+      R(15.75, { A: c('', 'b c', { s: 11 }) });
+      R(32.25, { A: az('No.'), B: az('VENTAS DIARIAS LÍQUIDOS', { s: 2 }), D: az('INGRESO AL BANCO', { s: 2 }), G: az('VENTAS DIARIAS GNV', { s: 2 }), I: az('INGRESO AL BANCO', { s: 2 }),
+        L: az('VENTAS DIARIAS (PRECIO INTERNACIONAL LÍQUIDOS)', { s: 2 }), N: az('INGRESO AL BANCO', { s: 2 }), Q: az('VENTAS DIARIAS (PRECIO INTERNACIONAL GNV)', { s: 2 }), S: az('INGRESO AL BANCO', { s: 2 }) });
+      const sub = {}; ['D', 'I', 'N', 'S'].forEach((k) => { sub[k] = az('FECHA DE DEPÓSITO', { k: 'b c m w bco dd s8' }); sub[COLS[COLS.indexOf(k) + 1]] = az('MONTO INGRESADO', { k: 'b c m w bco dd s7' }); });
+      ['A', 'B', 'G', 'L', 'Q'].forEach((k) => (sub[k] = az('', k === 'A' ? {} : { s: 2 })));
+      R(24.75, sub);
+      const tot = { C: 0, E: 0, H: 0, J: 0, M: 0, O: 0, R: 0, T: 0 };
+      dias.forEach((f, i) => {
+        const d = f <= tope ? dia[f] : null;
+        const o = { A: c(i + 1, 't'), B: c(U.fecha(f), 'c t'), G: c(U.fecha(f), 'c t'), L: c(U.fecha(f), 'c t'), Q: c(U.fecha(f), 'c t') };
+        ['C', 'H', 'M', 'R'].forEach((k) => (o[k] = c('', 'd t', { bg: 'FFFF00' }))); ['E', 'J', 'O', 'T'].forEach((k) => (o[k] = c('', 'd t', { bg: 'FFFFCC' }))); ['D', 'I', 'N', 'S'].forEach((k) => (o[k] = c('', 'c t')));
+        if (d) {
+          const val = (gs, campo) => gs.reduce((s, g) => s + C.n((d.calc.porGrupo[g] || {})[campo]), 0);
+          const fechaDe = (gs, k) => [...new Set(gs.map((g) => ((d.datos.boletas || {})[g] || {})[k]).filter(Boolean))].map(fechaCorta).join(' - ');
+          const v = { C: val(gsLiq, 'monto'), E: val(gsLiq, 'efectivo') + val(gsLiq, 'pos'), H: val(gsGnv, 'monto'), J: val(gsGnv, 'efectivo') + val(gsGnv, 'pos'),
+            M: val(gsLiq, 'difIntl'), O: val(gsLiq, 'difIntl'), R: val(gsGnv, 'difIntl'), T: gsGnv.reduce((s, g) => s + C.redondearArriba10(C.n((d.calc.porGrupo[g] || {}).difIntl)), 0) };
+          Object.entries(v).forEach(([k, x]) => { tot[k] += x; o[k].v = num(x, 2); });
+          o.D.v = fechaDe(gsLiq, 'fecha') || '-'; o.I.v = fechaDe(gsGnv, 'fecha') || '-'; o.N.v = fechaDe(gsLiq, 'fecha_intl') || '-'; o.S.v = fechaDe(gsGnv, 'fecha_intl') || '-';
+        }
+        R(14, o);
+      });
+      const ft = { A: c('TOTAL', 'b t', { bg: 'FFCC00' }), B: c('', 't', { bg: 'FFCC00' }) };
+      Object.keys(tot).forEach((k) => (ft[k] = c(U.num(tot[k], 2), 'b d t', { bg: 'FFCC00' })));
+      R(14, ft);
+      R(12.75, {});
+      const pf = (g, k) => (dT ? C.n((dT.calc.porGrupo[g] || {})[k]) : 0);
+      const resumen = [['TOTAL VENTA DIÉSEL OÍL', pf('diesel', 'monto'), pf('diesel', 'difIntl')], ['TOTAL VENTA GASOLINA ESPECIAL', pf('gasolina', 'monto'), pf('gasolina', 'difIntl')], ['TOTAL VENTA GNV', pf('gnv', 'monto'), pf('gnv', 'difIntl')]];
+      resumen.forEach(([t, a, b]) => R(14.25, { A: c(t, '', { s: 6 }), J: c(num(a, 2), 'd'), L: c(t, '', { s: 6 }), T: c(num(b, 2), 'd') }));
+      R(15, { A: c('TOTAL VENTAS', 'b', { s: 6 }), J: c(U.num(resumen.reduce((s, r) => s + r[1], 0), 2), 'b d bbm'), L: c('TOTAL VENTAS', 'b', { s: 6 }), T: c(U.num(resumen.reduce((s, r) => s + r[2], 0), 2), 'b d bbm') });
+      R(12.75, {});
+      const difNac = C.r2(tot.E + tot.J - (tot.C + tot.H)), difInt = C.r2(tot.O + tot.T - (tot.M + tot.R));
+      R(13.5, { A: c('SUMA TOTAL DE EFECTIVO Y DOC.RESPALDO', '', { s: 9 }), J: c(U.num(tot.E + tot.J, 2), 'b d'), L: c('SUMA TOTAL DE EFECTIVO Y DOC.RESPALDO', '', { s: 8 }), T: c(U.num(tot.O + tot.T, 2), 'b d') });
+      R(13.5, { A: c('TOTAL VOLUMEN DE VENTAS DE DIÉSEL OÍL, GASOLINA ESPECIAL Y GNV', '', { s: 9 }), J: c(U.num(tot.C + tot.H, 2), 'b d'), L: c('TOTAL VOLUMEN DE VENTAS DE DIÉSEL OÍL, GASOLINA ESPECIAL Y GNV', '', { s: 8 }), T: c(U.num(tot.M + tot.R, 2), 'b d') });
+      R(13.5, { A: c('DIFERENCIA', '', { s: 9 }), J: c(U.num(difNac, 2), 'b d md' + (Math.abs(difNac) >= 0.01 ? ' mal' : '')), L: c('DIFERENCIA', '', { s: 8 }), T: c(U.num(difInt, 2), 'b d md' + (Math.abs(difInt) >= 0.01 ? ' mal' : '')) });
+      R(12.75, {});
+      R(13.5, { J: c('TOTAL DIFERENCIA', 'b c s9 md', { s: 2 }), L: c(U.num(difNac + difInt, 2), 'b d md') });
+      const opc = dias.map((f) => `<option value="${f}"${f === tope ? ' selected' : ''}>${U.fecha(f)}${dia[f] ? '' : ' (sin cierre)'}</option>`).join('');
+      return {
+        html: vacioMes + `<label class="campo campo-dia"><span>Arqueo del día</span><select id="caja-dia">${opc}</select></label>
+          <table class="xl">${X.colgroup([4.14, 13.86, 13.86, 13.86, 13.86, 5.71, 13.86, 13.86, 13.86, 13.86, 5.71, 13.86, 13.86, 13.86, 13.86, 5.71, 13.86, 13.86, 13.86, 13.86])}<tbody>${h}</tbody></table>
+          <p class="ayuda">Los billetes y monedas son la suma de los arqueos de los operadores de ese día. Los arqueos no separan el efectivo de la venta a precio internacional, así que todo se cuenta en «Ventas nacionales». Abajo van las ventas del mes hasta el día elegido.</p>`,
+        despues: (raiz) => { const s = raiz.querySelector('#caja-dia'); if (s) s.onchange = () => { const r = hojaArqCaja(s.value); raiz.innerHTML = r.html; r.despues(raiz); }; },
+      };
+    }
+
     function hojaPendiente(hj) {
       return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
@@ -531,6 +623,7 @@
       if (id === 'precios') return hojaPrecios();
       if (id === 'consolidado') return hojaConsolidado();
       if (id === 'analitico') return hojaAnalitico();
+      if (id === 'arqcaja') return hojaArqCaja();
       return hojaPendiente(hj);
     }
 
