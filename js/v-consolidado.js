@@ -31,9 +31,9 @@
     { id: 'metter-gasolina', t: 'METTER GE', color: 'D99694', listo: true },
     { id: 'metter-gnv', t: 'METTER GNV', color: '92D050', listo: true },
     { id: 'syr', t: 'SALIDAS Y RETORNOS', listo: true },
-    { id: 'consumo', t: 'CONSUMO PROPIO (TODO)', color: '00B050', paso: 4, d: 'Registro de los vales de consumo propio: unidad, persona, placa, N.º de vale, litros y su equivalente en Bs.' },
+    { id: 'consumo', t: 'CONSUMO PROPIO (TODO)', color: '00B050', listo: true },
     { id: 'anticipado', t: 'RESUMEN PAGO ANTICIPADO', listo: true },
-    { id: 'vales', t: 'VALES - PRE-PAGO', color: '00B050', paso: 4, d: 'Registro de los vales de pre-pago por cliente, con su factura, litros e importe.' },
+    { id: 'vales', t: 'VALES - PRE-PAGO', color: '00B050', listo: true },
     { id: 'mpdo', t: 'MOV.PRODUCT. DIESEL', color: 'DCE6F2', paso: 3, d: 'Detalle del movimiento del diésel: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
     { id: 'mpge', t: 'MOV.PRODUCT. GASOLINA', color: 'F2DCDB', paso: 3, d: 'Detalle del movimiento de la gasolina: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
     { id: 'anhge', t: 'ANH GASOLINA', paso: 3, d: 'Reporte mensual para la ANH de la gasolina: saldos, recepciones, ventas y lecturas de totalizadores.' },
@@ -763,6 +763,34 @@
         <p class="ayuda">Las entregas son los «Pre pagos» (más instructivo) que se anotan en el Arqueo general diario de cada día, por el precio del día. El saldo anterior del mes y los pagos anticipados nuevos del cliente todavía no se cargan en el sistema, por eso el saldo muestra solo lo entregado en el mes (en negativo).</p>` };
     }
 
+    // ---------- CONSUMO PROPIO y VALES - PRE-PAGO: totales de cada día por producto ----------
+    function hojaTotalesDia(titulo, litrosDe, ayuda) {
+      const gs = [['gasolina', 'GE', 'D99694'], ['diesel', 'DO', '95B3D7'], ['gnv', 'GNV', 'CCFF99']].filter(([g]) => gruposMes.includes(g));
+      const COLS = 'ABCDEFGH'.split('').slice(0, 1 + gs.length * 2);
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      R(19.5, { A: c(`${titulo} ${tituloMes} (E.E.S.S. ${U.esc(corto)})`, 'b c s14', { s: COLS.length }) });
+      const cab = (t, bg) => c(t, 'b c m w s8 md', { bg: bg || '92D050' });
+      const f2 = { A: cab('FECHA DE RETIRO') };
+      gs.forEach(([, t, bg], i) => { f2[COLS[1 + i * 2]] = cab(`LITROS RETIRADOS (${t})`, bg); f2[COLS[2 + i * 2]] = cab(`EQUIVALENTE Bs. (${t})`, bg); });
+      R(30.6, f2);
+      const tot = gs.map(() => ({ lit: 0, bs: 0 }));
+      dias.forEach((f) => {
+        const d = dia[f];
+        const fila = { A: c(U.fecha(f), 'c t') };
+        gs.forEach(([g], i) => {
+          const p = d && d.calc.porGrupo[g]; const lit = p ? litrosDe((p.salidas) || {}) : 0; const bs = p ? C.r2(lit * C.n(p.precio)) : 0;
+          tot[i].lit += lit; tot[i].bs += bs;
+          fila[COLS[1 + i * 2]] = c(p ? num(lit, 2) : '', 'd t'); fila[COLS[2 + i * 2]] = c(p ? num(bs, 2) : '', 'd t');
+        });
+        R(15, fila);
+      });
+      const ft = { A: c('TOTAL', 'b c t', { bg: '92D050' }) };
+      gs.forEach((_, i) => { ft[COLS[1 + i * 2]] = c(num(tot[i].lit, 2), 'b d t', { bg: '92D050' }); ft[COLS[2 + i * 2]] = c(num(tot[i].bs, 2), 'b d t', { bg: '92D050' }); });
+      R(15.75, ft);
+      return { html: vacioMes + `<table class="xl">${X.colgroup([14.43, ...gs.flatMap(() => [13, 14])])}<tbody>${h}</tbody></table><p class="ayuda">${ayuda}</p>` };
+    }
+
     function hojaPendiente(hj) {
       return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
@@ -785,6 +813,8 @@
       if (id === 'ro') return hojaRecibo('ro');
       if (id === 'postpagos') return hojaPostPagos();
       if (id === 'anticipado') return hojaAnticipado();
+      if (id === 'consumo') return hojaTotalesDia('REGISTRO CONSUMO PROPIO', (s) => C.n(s.consumo), 'Litros de «Consumo propio» anotados en el Arqueo general diario de cada día, por el precio del día. El detalle de cada vale (unidad, conductor, placa, N° de vale) sigue en su Excel.');
+      if (id === 'vales') return hojaTotalesDia('REGISTRO VALES PRE PAGO', (s) => C.n(s.anticipado) + C.n(s.instructivo), 'Litros de «Pre pagos» (más instructivo) anotados en el Arqueo general diario de cada día, por el precio del día. El detalle de cada vale (cliente, N° de vale, factura, conductor) sigue en su Excel.');
       return hojaPendiente(hj);
     }
 
