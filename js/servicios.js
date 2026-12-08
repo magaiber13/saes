@@ -85,15 +85,21 @@
 
   srv.devolver = (a, motivo) => db().actualizar('arqueos', a.id, { estado: 'enviado', motivo_cambio: 'Devuelto al operador: ' + motivo });
 
+  // Saldo de un faltante: lo que falta pagar menos lo derivado a otros operadores
+  srv.saldoFaltante = (f) => C.r2(C.n(f.monto) - C.n(f.pagado) - C.n(f.derivado));
+
+  // Derivar todo o parte del saldo a otro operador (motivo obligatorio). Devuelve el id del faltante nuevo.
+  srv.derivarFaltante = (f, destinoId, monto, motivo) => db().derivarFaltante(f.id, destinoId, C.r2(C.n(monto)), String(motivo || '').trim());
+
   // Pago (total o parcial) de un faltante pendiente
   srv.registrarPago = async (f, monto, nota) => {
     monto = C.r2(C.n(monto));
-    const saldo = C.r2(f.monto - f.pagado);
+    const saldo = srv.saldoFaltante(f);
     if (!(monto > 0)) throw new Error('El monto debe ser mayor que cero.');
     if (monto > saldo + 0.005) throw new Error('El monto supera el saldo pendiente (' + U.bs(saldo) + ').');
     const pagado = C.r2(f.pagado + monto);
     const pagos = [...(f.pagos || []), { fecha: ahora(), monto, nota: nota || '', registrado_por: yo().nombre }];
-    return db().actualizar('faltantes', f.id, { pagado, pagos, estado: pagado >= f.monto - 0.005 ? 'regularizado' : 'pendiente', motivo_cambio: 'Pago de faltante: ' + U.bs(monto) + (nota ? ' · ' + nota : '') });
+    return db().actualizar('faltantes', f.id, { pagado, pagos, estado: pagado + C.n(f.derivado) >= f.monto - 0.005 ? 'regularizado' : 'pendiente', motivo_cambio: 'Pago de faltante: ' + U.bs(monto) + (nota ? ' · ' + nota : '') });
   };
 
   srv.nuevoCodigo = async (tabla, prefijo) => {
@@ -109,11 +115,13 @@
     const est = S.cat.estacion;
     const prodN = srv.nombreProducto(f.producto_id);
     const contenido = {
-      hechos: f.arqueo_id
+      hechos: f.origen === 'derivacion'
+        ? `El ${U.fecha(String(f.derivado_en || '').slice(0, 10) || f.fecha)} se derivó a cargo del operador un faltante de efectivo de ${U.bs(f.monto)} (turno del ${U.fecha(f.fecha)}${f.turno ? ', ' + f.turno : ''}${f.producto_id ? ', producto ' + prodN : ''}), que estaba registrado a nombre de ${f.derivado_desde_nombre}. Derivado por ${f.derivado_por_nombre}. Motivo: ${f.motivo_derivacion}.`
+        : f.arqueo_id
         ? `En la revisión del arqueo de caja del ${U.fecha(f.fecha)}, turno ${f.turno}, producto ${prodN}, se determinó un faltante de efectivo de ${U.bs(f.monto)}. El monto no fue entregado al momento de la revisión, por lo que el arqueo quedó registrado con faltante pendiente.`
         : `Al preparar el depósito bancario, el ${U.fecha(f.fecha)} se registró un faltante de efectivo a cargo del operador por ${U.bs(f.monto)}.${f.nota ? ' Detalle: ' + f.nota : ''}`,
       descargo: (arq && arq.justificacion) || '',
-      instrucciones: `Se instruye regularizar el faltante de ${U.bs(C.r2(f.monto - f.pagado))} entregando el monto al supervisor de turno hasta la fecha límite indicada, y cumplir el procedimiento de conteo y entrega de efectivo establecido por la estación.`,
+      instrucciones: `Se instruye regularizar el faltante de ${U.bs(srv.saldoFaltante(f))} entregando el monto al supervisor de turno hasta la fecha límite indicada, y cumplir el procedimiento de conteo y entrega de efectivo establecido por la estación.`,
       fecha_limite: U.sumarDias(U.hoy(), 7),
       resolucion: '',
       observaciones: '',
