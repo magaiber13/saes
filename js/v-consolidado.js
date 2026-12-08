@@ -1,0 +1,518 @@
+/* SAES · Consolidado de líquidos: el libro del mes con sus hojas en el mismo orden de pestañas que el Excel
+   "Consolidado ES Mariscal Sucre". Se elige el mes y la hoja en un desplegable. Las hojas salen de los cierres
+   diarios guardados (Arqueo general diario); aquí solo se miran: para cambiar algo se abre el día. */
+(function () {
+  const S = window.SAES; const U = S.u; const C = S.calc;
+  const V = (S.vistas = S.vistas || {});
+  const mesDe = (iso) => String(iso).slice(0, 7);
+
+  // Hojas visibles del Consolidado, en el orden de las pestañas (sin las ocultas ni las de sustancias controladas).
+  // listo: ya se ve en el sistema. paso: en qué paso del plan llega. color: color de la pestaña en el Excel.
+  const HOJAS = [
+    { id: 'ro', t: 'RO Int.', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio internacional: código, número, fecha, «Recibimos de», la suma, el banco y el detalle por producto (litros × Bs/L).' },
+    { id: 'ejemplo', t: 'ejemplo', color: 'FF0000', paso: 2, d: 'Recibo oficial de cada día por la venta a precio nacional, con las cuentas donde se deposita y el precio del día.' },
+    { id: 'arq', t: 'Arq. General D.', listo: true },
+    { id: 'analitico', t: 'ANALITICO', paso: 2, d: 'Analítico de ventas de cada día: volumen e importe en Bs de diésel, gasolina y GNV, y el total.' },
+    { id: 'arqcaja', t: 'ARQ. CAJA', paso: 2, d: 'Arqueo de caja de cada día con billetes y monedas en cuatro columnas: ventas nacionales e internacionales de líquidos y de GNV.' },
+    { id: 'vta', t: 'VTA. PREC. INT.', color: 'FFFF00', listo: true },
+    { id: 'postpagos', t: 'POST PAGOS', paso: 4, d: 'Lista de retiros con post pago (cliente, litros, institución, factura) y el cuadre del día contra el libro IVA.' },
+    { id: 'hoja1', t: 'Hoja1', paso: 5, d: 'El libro de ventas IVA descargado de Hydra, tal cual.' },
+    { id: 'fin-diesel', t: 'P. Financiera DO', color: '1F497D', listo: true },
+    { id: 'fin-gasolina', t: 'P. Financiera GE', color: 'FF0000', listo: true },
+    { id: 'fin-gnv', t: 'P. Financiera GNV', color: '92D050', listo: true },
+    { id: 'movdo', t: 'Mov.Diesel', color: '002060', paso: 3, d: 'Movimiento del diésel: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
+    { id: 'mddo', t: 'MD - DO', color: '4F81BD', paso: 3, d: 'Formato YPFB «Movimiento de Diésel»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
+    { id: 'movge', t: 'Mov. Gasolina', color: 'C00000', paso: 3, d: 'Movimiento de la gasolina: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
+    { id: 'mdge', t: 'MD - GE', color: 'FF0000', paso: 3, d: 'Formato YPFB «Movimiento de Gasolina»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
+    { id: 'movgnv', t: 'Mov.Gnv', color: '92D050', paso: 3, d: 'Movimiento del GNV (en BAR), sin recepciones.' },
+    { id: 'consolidado', t: 'CONSOLIDADO', color: '008000', listo: true },
+    { id: 'metters', t: 'METTERS DI-GE-GNV', color: 'FFFF00', listo: true },
+    { id: 'metter-diesel', t: 'METTER DI', color: '558ED5', listo: true },
+    { id: 'metter-gasolina', t: 'METTER GE', color: 'D99694', listo: true },
+    { id: 'metter-gnv', t: 'METTER GNV', color: '92D050', listo: true },
+    { id: 'syr', t: 'SALIDAS Y RETORNOS', listo: true },
+    { id: 'consumo', t: 'CONSUMO PROPIO (TODO)', color: '00B050', paso: 4, d: 'Registro de los vales de consumo propio: unidad, persona, placa, N.º de vale, litros y su equivalente en Bs.' },
+    { id: 'anticipado', t: 'RESUMEN PAGO ANTICIPADO', paso: 4, d: 'Resumen diario del pago anticipado: lo pagado, lo entregado y el saldo en litros y en Bs.' },
+    { id: 'vales', t: 'VALES - PRE-PAGO', color: '00B050', paso: 4, d: 'Registro de los vales de pre-pago por cliente, con su factura, litros e importe.' },
+    { id: 'mpdo', t: 'MOV.PRODUCT. DIESEL', color: 'DCE6F2', paso: 3, d: 'Detalle del movimiento del diésel: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
+    { id: 'mpge', t: 'MOV.PRODUCT. GASOLINA', color: 'F2DCDB', paso: 3, d: 'Detalle del movimiento de la gasolina: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
+    { id: 'anhge', t: 'ANH GASOLINA', paso: 3, d: 'Reporte mensual para la ANH de la gasolina: saldos, recepciones, ventas y lecturas de totalizadores.' },
+    { id: 'anhdo', t: 'ANH DIESEL', paso: 3, d: 'Reporte mensual para la ANH del diésel: saldos, recepciones, ventas y lecturas de totalizadores.' },
+    { id: 'precios', t: 'PRECIOS', listo: true },
+  ];
+  const PASOS = { 2: 'el paso 2 (hojas que se calculan solas)', 3: 'el paso 3 (recepciones, tanques y varillaje)', 4: 'el paso 4 (vales, consumo propio, post pago y pago anticipado)', 5: 'el paso 5 (libro de ventas)' };
+
+  // Colores de la hoja METTERS por producto: cabecera de máquina, cabecera de manguera y lecturas de cada manguera
+  const MET = {
+    diesel: { maq: 'FFFFFF,558ED5', mang: 'FFFFFF,92D050', lect: ['DBEEF4', 'DCE6F2', 'DBEEF3', 'DCE6F2'], tot: 'FFFFFF,4F81BD', titulo: 'DIESEL' },
+    gasolina: { maq: 'FFFFFF,FF0000', mang: 'FFFFFF,FAC090', lect: ['D7E4BD', 'FCD5B5', 'D7E4BC', 'FCD5B4'], tot: 'FFFFFF,C00000', titulo: 'GASOLINA' },
+    gnv: { maq: 'FFFF00', mang: 'FFFFFF,E6B9B8', lect: ['9FDFFF', 'E7FCA2', '9FDFFF', 'E7FCA2'], tot: 'E7FCA2', titulo: 'GNV' },
+  };
+  const ORDEN_TOT = ['gnv', 'diesel', 'gasolina']; // columnas de totales AL, AM, AN
+
+  V.consolidado = async (cont) => {
+    let tablas = true;
+    try { await S.db.listar('cierres_diarios', { limite: 1 }); } catch (e) { tablas = false; }
+    if (!tablas) { cont.innerHTML = '<h1>Consolidado de líquidos</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>'; return; }
+    const q = S.query();
+    const mes = /^\d{4}-\d{2}$/.test(q.mes || '') ? q.mes : mesDe(U.hoy());
+    let hojaId = HOJAS.some((h) => h.id === q.hoja) ? q.hoja : 'arq';
+    const desde = mes + '-01', hasta = U.sumarDias(U.sumarDias(desde, 32).slice(0, 7) + '-01', -1);
+    const [cierres, ventas, arqs] = await Promise.all([
+      S.db.listar('cierres_diarios', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc']] }),
+      S.db.listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
+      S.db.listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
+    ]);
+    const P = S.planilla; const X = S.xl; const c = X.c;
+    const dias = U.diasEntre(desde, hasta);
+    const prodPorId = Object.fromEntries(S.cat.productos.map((p) => [p.id, p]));
+    const estNombre = (S.cat.estacion && S.cat.estacion.nombre) || '';
+    const corto = P.nombreCorto(estNombre);
+    const tituloMes = P.mesDe(desde);
+
+    // Datos de cada día: el cierre guardado, con su cálculo (o recalculado si no lo tiene)
+    const dia = {};
+    dias.forEach((f) => {
+      const cierre = cierres.find((x) => x.fecha === f);
+      if (!cierre) return;
+      const facturado = {};
+      ventas.filter((v) => v.fecha === f).forEach((v) => (facturado[v.grupo] = C.n(v.importe)));
+      const arqueos = arqs.filter((a) => a.fecha === f && a.estado !== 'borrador');
+      const datos = U.copia(cierre.datos || {}); datos.mangueras = datos.mangueras || []; datos.salidas = datos.salidas || {}; datos.boletas = datos.boletas || {};
+      const calc = (cierre.calculo && cierre.calculo.porGrupo) ? cierre.calculo : S.srv.calcularCierre(f, datos, arqueos, facturado);
+      dia[f] = { fecha: f, cierre, datos, arqueos, facturado, calc, precios: datos.precios || S.srv.preciosCierre(f) };
+    });
+    const conCierre = dias.filter((f) => dia[f]);
+    // Productos (grupos) que aparecen en el mes; si no hay cierres, los del catálogo
+    const gruposMes = [];
+    conCierre.forEach((f) => Object.keys(dia[f].calc.porGrupo || {}).forEach((g) => { if (!gruposMes.includes(g)) gruposMes.push(g); }));
+    if (!gruposMes.length) S.cat.productos.filter((p) => p.tipo !== 'glp' && p.activo).forEach((p) => { if (!gruposMes.includes(p.grupo_deposito)) gruposMes.push(p.grupo_deposito); });
+    gruposMes.sort((a, b) => P.ORDEN.indexOf(a) - P.ORDEN.indexOf(b));
+    const fechaCorta = (f) => U.fecha(f).replace(/\/(\d{2})(\d{2})$/, '/$2');
+    const num = (v, dec) => X.guion(v, dec);
+    const vacioMes = conCierre.length ? '' : `<div class="aviso azul">Todavía no hay cierres guardados en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan a medida que se guardan los días en <a href="#/cierres?mes=${mes}">Arqueo general diario</a>.</div>`;
+
+    // ---------- Arq. General D.: un bloque por día, como las 31 hojas apiladas del Excel ----------
+    function hojaArq() {
+      if (!conCierre.length) return { html: vacioMes };
+      const partes = dias.map((f) => {
+        const d = dia[f];
+        if (!d) return `<div class="dia-xl sin">${U.fecha(f)} · <span class="etiqueta gris">Sin cierre</span> <a href="#/cierre/${f}">Abrir el día</a></div>`;
+        const est = d.cierre.estado === 'cerrado' ? '<span class="etiqueta verde">Cerrado</span>' : '<span class="etiqueta amarillo">Borrador</span>';
+        return `<div class="dia-xl">${U.fecha(f)} · ${est} <a href="#/cierre/${f}">Abrir el día</a></div><div data-dia="${f}"></div>`;
+      });
+      return {
+        html: `<p class="ayuda">Un bloque por día, como en la hoja del Excel. Para corregir un día, usa «Abrir el día».</p>${partes.join('')}`,
+        despues: (raiz) => conCierre.forEach((f) => {
+          const d = dia[f]; const caja = raiz.querySelector(`[data-dia="${f}"]`); if (!caja) return;
+          const L = S.libroDia({ fecha: f, cierre: d.cierre, datos: U.copia(d.datos), arqueos: d.arqueos, facturado: d.facturado }, true);
+          caja.innerHTML = L.hojas.arq; L.pintar(caja);
+        }),
+      };
+    }
+
+    // ---------- P. Financiera DO / GE / GNV: una fila por día ----------
+    const COLS_FIN = 'ABCDEFGHIJKLMNOPQRS'.split('');
+    function hojaFin(g) {
+      const F = P.BLOQUE[g];
+      let h = '';
+      const Fi = (alto, celdas) => (h += X.filaXL(COLS_FIN, alto, celdas));
+      Fi(25.5, { A: c(U.esc(P.nombreLargo(estNombre)), 'b c m s20', { s: 19 }) });
+      Fi(15.75, { A: c('PLANILLA CORRESPONDIENTE AL MES DE', 'b d s12', { s: 11 }), L: c(tituloMes, 'b s12', { s: 8 }) });
+      const cab = {};
+      P.cabFinanciera(F.sigla).forEach((t, i) => (cab[COLS_FIN[i]] = c(t, 'b i c m w t', { bg: i < 12 ? '93CDDD' : 'B9CDE5' })));
+      Fi(84, cab);
+      const NUM3 = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'], NUM2 = ['L', 'M', 'P', 'S'];
+      const tot = {};
+      dias.forEach((f) => {
+        const d = dia[f]; const p = d && d.calc.porGrupo[g];
+        const fila = { A: c(F.codigo, 't'), B: c(U.esc(corto), 't'), C: c(fechaCorta(f), 'c t') };
+        [...NUM3, ...NUM2, 'N', 'O', 'Q', 'R'].forEach((col) => (fila[col] = c('', 'd t')));
+        if (p) {
+          const s = p.salidas || {}; const bo = (d.datos.boletas || {})[g] || {};
+          const vals = { D: p.total, E: (C.n(s.calibracion) + C.n(s.verificacion) + C.n(s.empresas)), F: s.muestras, G: s.consumo, H: s.post_pago, I: s.anticipado, J: s.instructivo,
+            K: p.vendido, L: p.monto, M: p.deposito, P: p.diferencial, S: p.redondeo };
+          Object.entries(vals).forEach(([col, v]) => { fila[col] = c(num(v, NUM2.includes(col) || col === 'H' ? 2 : 3), 'd t'); tot[col] = (tot[col] || 0) + C.n(v); });
+          fila.N = c(U.esc(bo.numero || ''), 't'); fila.O = c(bo.fecha ? fechaCorta(bo.fecha) : '-', 'c t');
+          fila.Q = c(U.esc(bo.numero_intl || ''), 't'); fila.R = c(bo.fecha_intl ? fechaCorta(bo.fecha_intl) : '', 'c t');
+        }
+        Fi(15, fila);
+      });
+      const filaTot = { A: c('TOTALES', 'b t', { s: 3, bg: 'D9D9D9' }) };
+      [...NUM3, ...NUM2, 'N', 'O', 'Q', 'R'].forEach((col) => (filaTot[col] = c(tot[col] !== undefined ? num(tot[col], NUM2.includes(col) || col === 'H' ? 2 : 3) : '', 'b d t', { bg: 'D9D9D9' })));
+      Fi(15, filaTot);
+      return { html: vacioMes + `<table class="xl fin">${X.colgroup(P.ANCHOS_FIN)}<tbody>${h}</tbody></table>` };
+    }
+
+    // ---------- SALIDAS Y RETORNOS: una fila por día ----------
+    function hojaSyr() {
+      const COLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+      let h = '';
+      const Y = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      const nombreEst = U.esc(P.nombreLargo(estNombre).replace('ESTACIÓN', 'ESTACION'));
+      [nombreEst, 'CONSUMO PROPIO Y PRUEBAS MANGUERA', tituloMes, '(Expresado en Litros)'].forEach((t) => Y(15.75, { A: c(t, 'b c s12 ar', { s: 26 }) }));
+      const az = (t, s, bg) => c(t, 'b c m w s7 md bco', { s, bg: bg || '333399' });
+      Y(30, { A: az('FECHA', 1), B: az('No. DEL VALE', 1), C: az('PRUEBAS MANGUERA CON RETORNO A TANQUE (Lts.)', 12), P: az('No. DEL VALE', 1), Q: az('DESCRIPCION DE LA ENTREGA', 1), R: az('SALIDA DE COMBUSTIBLE SIN RETORNO (Lts.)', 9, '558ED5') });
+      Y(24, { A: az('', 1), B: az('', 1), C: az('CALIBRACION IBMETRO', 3), F: az('VERIFICACION ANH', 3), I: az('EMPRESAS DE SERVICIO', 3), L: az('TOTAL LITROS.', 3), P: az('', 1), Q: az('', 1), R: az('MUESTRAS ANH', 3, '77933C'), U: az('CONSUMO PROPIO YPFB', 3), X: az('TOTAL LITROS.', 3) });
+      const f9 = {};
+      Object.entries(P.SYR_FILA9).forEach(([col, g]) => (f9[col] = c(P.SYR[g].t, 'b c m s8 md ar', { bg: P.SYR[g].bg })));
+      Y(15, f9);
+      const tot = {};
+      dias.forEach((f) => {
+        const d = dia[f];
+        const fila = { A: c(U.fecha(f), 'c m t', { bg: 'FFFFCC' }), B: c('-', 'c t'), P: c('-', 'c t s9'), Q: c('C. PROPIO - P. ANTICIPADO', 't s9') };
+        Object.entries(P.SYR).forEach(([g, k]) => {
+          const p = d && d.calc.porGrupo[g]; const s = (p && p.salidas) || {};
+          const v = { cal: s.calibracion, ver: s.verificacion, emp: s.empresas, mue: s.muestras, con: s.consumo };
+          v.totR = C.n(v.cal) + C.n(v.ver) + C.n(v.emp); v.totS = C.n(v.mue) + C.n(v.con);
+          Object.entries(v).forEach(([kk, val]) => {
+            const col = k[kk]; tot[col] = (tot[col] || 0) + C.n(val);
+            fila[col] = c(p ? num(val, 2) : '', kk.startsWith('tot') ? 'b d t s8' : 'd t', kk.startsWith('tot') ? { bg: 'FFFFCC' } : undefined);
+          });
+        });
+        Y(16.5, fila);
+      });
+      const ft = { A: c('TOTAL', 'b c t', { s: 2, bg: 'FFCC00' }) };
+      Object.values(P.SYR).forEach((k) => ['cal', 'ver', 'emp', 'totR', 'mue', 'con', 'totS'].forEach((kk) => (ft[k[kk]] = c(num(tot[k[kk]], 2), 'b d t', { bg: 'FFFF00' }))));
+      Y(16.5, ft);
+      return { html: vacioMes + `<table class="xl syr">${X.colgroup(P.ANCHOS_SYR)}<tbody>${h}</tbody></table>` };
+    }
+
+    // ---------- METTERS: lecturas de las 0:00 por máquina y manguera ----------
+    // Máquinas y mangueras de cada producto según el catálogo (las mismas que el cierre diario)
+    function maquinas(g) {
+      const mangs = [];
+      S.cat.productos.filter((p) => p.grupo_deposito === g && p.tipo !== 'glp').sort((a, b) => (a.orden || 0) - (b.orden || 0))
+        .forEach((p) => (p.dispensadores || []).forEach((d) => (d.mangueras || []).forEach((lado) => mangs.push({ producto_id: p.id, disp: d.id, lado }))));
+      // mangueras guardadas en cierres que ya no estén en el catálogo
+      conCierre.forEach((f) => dia[f].datos.mangueras.forEach((m) => {
+        if ((prodPorId[m.producto_id] || {}).grupo_deposito === g && !mangs.some((x) => x.producto_id === m.producto_id && x.disp === m.disp && x.lado === m.lado)) mangs.push({ producto_id: m.producto_id, disp: m.disp, lado: m.lado });
+      }));
+      const bl = P.bloques(mangs, S.cat.productos, [g])[0];
+      return bl ? bl.disps : [];
+    }
+    function hojaMetters(grupos, unaSola) {
+      const estr = grupos.map((g) => ({ g, maqs: maquinas(g) })).filter((x) => x.maqs.length);
+      if (!estr.length) return { html: '<div class="aviso azul">No hay máquinas de este producto en el catálogo.</div>' };
+      const cols = ['A'];
+      const col = (i) => { let s = ''; i += 1; while (i > 0) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+      let n = 1;
+      const mapa = []; // {g, maq, mang, ci (col inicial)}
+      estr.forEach((e) => e.maqs.forEach((d, im) => d.mangueras.forEach((m, ih) => { mapa.push({ g: e.g, im, ih, m, ci: n }); n += 3; })));
+      const totCols = (unaSola ? grupos : ORDEN_TOT.filter((g) => estr.some((e) => e.g === g))).map((g) => ({ g, ci: n++ }));
+      for (let i = 1; i < n; i++) cols.push(col(i));
+      const anchos = [12.3, ...mapa.flatMap(() => [13.9, 13.9, 11.9]), ...totCols.map(() => 13)];
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(cols, alto, celdas));
+      const total = cols.length;
+      R(18, { A: c(unaSola ? 'ESTACION DE SERVICIO ' + U.esc(corto) : `ESTACION DE SERVICIO "${U.esc(corto)}"`, 'b c s14', { s: total }) });
+      R(18, { A: c('CONTROL DE METERS DE ' + tituloMes, 'b c s14', { s: total }) });
+      R(18, { A: c('(Expresado en Litros)', 'b c s14', { s: total }) });
+      R(13.5, {});
+      // Fila 5: máquinas
+      const f5 = { A: c('FECHA', 'b c m w md', { bg: 'FFFFFF,76933C' }) };
+      estr.forEach((e) => e.maqs.forEach((d, im) => {
+        const ini = mapa.find((x) => x.g === e.g && x.im === im).ci;
+        const titulo = `MAQUINA ${im + 1} ${MET[e.g].titulo}${unaSola || e.g === 'gnv' ? '' : ' (WAYNE)'}`;
+        f5[cols[ini]] = c(titulo, 'b c m md', { s: d.mangueras.length * 3, bg: MET[e.g].maq, title: 'Dispenser ' + d.disp });
+      }));
+      totCols.forEach((t) => (f5[cols[t.ci]] = c('TOTAL VOLUMEN ' + MET[t.g].titulo, 'b c m w md', { bg: MET[t.g].tot })));
+      R(16, f5);
+      const f6 = { A: c('', 'md', { bg: 'FFFFFF,76933C' }) };
+      mapa.forEach((x) => (f6[cols[x.ci]] = c(unaSola ? 'MANGUERA ' + (x.ih + 1) : 'MANGUERA ' + x.m.lado, 'b c m md', { s: 3, bg: MET[x.g].mang })));
+      totCols.forEach((t) => (f6[cols[t.ci]] = c('', 'md', { bg: MET[t.g].tot })));
+      R(16, f6);
+      const f7 = { A: c('', 'md', { bg: 'FFFFFF,76933C' }) };
+      mapa.forEach((x) => ['Meter Inicial', 'Meter Final', 'Saldo Meter'].forEach((t, k) => (f7[cols[x.ci + k]] = c(t, 'b c m w md', { bg: MET[x.g].mang }))));
+      totCols.forEach((t) => (f7[cols[t.ci]] = c('', 'md', { bg: MET[t.g].tot })));
+      R(25.5, f7);
+      const sumas = {};
+      dias.forEach((f) => {
+        const d = dia[f];
+        const fila = { A: c(U.fecha(f), 't', unaSola ? { bg: 'FFC000' } : undefined) };
+        const porG = {};
+        mapa.forEach((x, i) => {
+          const m = d && d.datos.mangueras.find((y) => y.producto_id === x.m.producto_id && y.disp === x.m.disp && y.lado === x.m.lado);
+          const ok = m && !C.vacio(m.ini) && !C.vacio(m.fin);
+          const saldo = ok ? Math.max(0, C.r3(C.n(m.fin) - C.n(m.ini))) : 0;
+          const color = MET[x.g].lect[x.ih % 2 + (x.im % 2) * 2];
+          fila[cols[x.ci]] = c(m && !C.vacio(m.ini) ? U.num(m.ini, 3) : '', 'd t', { bg: color });
+          fila[cols[x.ci + 1]] = c(m && !C.vacio(m.fin) ? U.num(m.fin, 3) : '', 'd t', { bg: color });
+          fila[cols[x.ci + 2]] = c(d ? U.num(saldo, 3) : '', 'b d t', { bg: 'FFFFCC' });
+          sumas[i] = (sumas[i] || 0) + saldo; porG[x.g] = (porG[x.g] || 0) + saldo;
+        });
+        totCols.forEach((t) => { fila[cols[t.ci]] = c(d ? U.num(porG[t.g] || 0, 2) : '', 'b d t', { bg: 'CCFFFF' }); sumas['t' + t.g] = (sumas['t' + t.g] || 0) + (porG[t.g] || 0); });
+        R(14, fila);
+      });
+      const ft = { A: c('', 't', { bg: 'FFC000' }) };
+      mapa.forEach((x, i) => { ft[cols[x.ci]] = c('', 't', { bg: 'FFC000' }); ft[cols[x.ci + 1]] = c('', 't', { bg: 'FFC000' }); ft[cols[x.ci + 2]] = c(U.num(sumas[i] || 0, 2), 'b d t', { bg: 'FFC000' }); });
+      totCols.forEach((t) => (ft[cols[t.ci]] = c(U.num(sumas['t' + t.g] || 0, 2), 'b d t', { bg: 'FFC000' })));
+      R(15, ft);
+      R(13.5, {});
+      totCols.slice().sort((a, b) => P.ORDEN.indexOf(a.g) - P.ORDEN.indexOf(b.g)).forEach((t) => {
+        R(16.5, { A: c('TOTAL VOLUMEN DE VENTAS ' + MET[t.g].titulo, 'b s12 md', { s: 5, bg: 'CCFFCC' }), F: c(U.num(sumas['t' + t.g] || 0, 2), 'b d s12 md', { s: 2, bg: 'CCFFCC' }) });
+        R(13.5, {});
+      });
+      return { html: vacioMes + `<table class="xl">${X.colgroup(anchos)}<tbody>${h}</tbody></table>
+        <p class="ayuda">Lecturas de las 0:00 de cada manguera, tal como se guardaron en el arqueo general de cada día.</p>` };
+    }
+
+    // ---------- VTA. PREC. INT.: venta a precio internacional, una fila por día ----------
+    function hojaVta() {
+      const COLS = 'ABCDEFGHIJKLMNOP'.split('');
+      const anchos = [7, 12.29, 38.57, 10.14, 10.14, 11.29, 11.43, 11.57, 11.57, 14.57, 12, 12.29, 13.29, 10.57, 12.43, 24];
+      const tabla = (gs, titulo, unidad) => {
+        let h = '';
+        const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+        R(20.25, { A: c(U.esc(P.nombreLargo(estNombre).replace('ESTACIÓN', 'ESTACION')), 'b c s14', { s: 16 }) });
+        R(18, { A: c(titulo, 'b c m s14', { s: 16 }) });
+        R(18, { A: c(tituloMes, 'b c s14', { s: 16 }) });
+        R(12.75, {});
+        const v = (t, s, extra) => c(t, 'b c m w md', { bg: '92D050', s, ...(extra || {}) });
+        const dos = gs.length === 2;
+        R(20.25, { A: v('Nº'), B: v('FECHA'), C: v('Nº FACTURA'), D: v(unidad, gs.length), [dos ? 'F' : 'E']: v('PRECIO DIFERENCIAL', gs.length), [dos ? 'H' : 'F']: v('BOLIVIANOS', gs.length),
+          J: v('VENTA NETA'), K: v('MONTO A DEPOSITAR', 2), M: v('MONTO DEPOSITADO'), N: v('DIFERENCIA'), O: v('FECHA DE DEPOSITO'), P: v('Nº DE DEPOSITO') });
+        const sig = (g) => (g === 'diesel' ? 'DO' : g === 'gasolina' ? 'GE' : 'GNV');
+        const f6 = { A: v(''), B: v(''), C: v(''), J: v(''), M: v(''), N: v(''), O: v(''), P: v('') };
+        if (dos) { f6.D = v(sig(gs[0])); f6.E = v(sig(gs[1])); f6.F = v(sig(gs[0])); f6.G = v(sig(gs[1])); f6.H = v(sig(gs[0])); f6.I = v(sig(gs[1])); f6.K = v(sig(gs[0])); f6.L = v(sig(gs[1])); }
+        else { f6.D = v(sig(gs[0])); f6.E = v(''); f6.F = v(sig(gs[0])); f6.G = v(''); f6.H = v(''); f6.I = v(''); f6.K = v(sig(gs[0]), 2); }
+        R(15, f6);
+        const tot = { D: 0, E: 0, H: 0, I: 0, J: 0, K: 0, L: 0, M: 0 };
+        dias.forEach((f, i) => {
+          const d = dia[f];
+          const fila = { A: c(i + 1, 'c t'), B: c(U.fecha(f), 'c t', { bg: 'FFFF99' }), C: c('', 'c w t', { bg: 'FFFF99', title: 'Los números de factura llegan con el libro de ventas (paso 5).' }), N: c('-', 'c t') };
+          ['D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'O', 'P'].forEach((k) => (fila[k] = c('', 'c t')));
+          fila.J = c('', 'c t', { bg: 'FFFF99' }); fila.K.bg = 'FFFF99'; fila.L.bg = 'FFFF99';
+          if (d) {
+            const deps = [], fechas = [];
+            gs.forEach((g, j) => {
+              const p = d.calc.porGrupo[g]; if (!p) return;
+              const pr = d.precios[g] || {};
+              const litros = C.n(p.litrosIntl);
+              const dif = litros > 0 && pr.intl ? C.r2(C.n(pr.intl) - C.n(pr.nac)) : 0;
+              const bs = C.n(p.difIntl);
+              const colL = dos ? 'DE'[j] : 'D', colF = dos ? 'FG'[j] : 'F', colH = dos ? 'HI'[j] : 'H';
+              const dep = g === 'gnv' ? C.redondearArriba10(bs) : C.r2(bs);
+              fila[colL] = c(num(litros, 2), 'c t'); fila[colF] = c(num(dif, 2), 'c t'); fila[colH] = c(num(bs, 2), 'c t');
+              const colK = dos ? 'KL'[j] : 'K'; fila[colK] = c(num(dep, 2), 'c t', { bg: 'FFFF99' });
+              tot[colL] += litros; tot[colH] += bs; tot[colK] += dep; tot.J += bs; tot.M += dep;
+              const bo = (d.datos.boletas || {})[g] || {};
+              if (bo.numero_intl && !deps.includes(bo.numero_intl)) deps.push(bo.numero_intl);
+              if (bo.fecha_intl && !fechas.includes(bo.fecha_intl)) fechas.push(bo.fecha_intl);
+              fila.J = c(num(C.r2((tot.J - (fila._j || 0)) + (fila._j || 0)), 2), 'c t', { bg: 'FFFF99' });
+            });
+            const j = gs.reduce((s, g) => s + C.n((d.calc.porGrupo[g] || {}).difIntl), 0);
+            const m = gs.reduce((s, g) => { const b = C.n((d.calc.porGrupo[g] || {}).difIntl); return s + (g === 'gnv' ? C.redondearArriba10(b) : C.r2(b)); }, 0);
+            fila.J = c(num(j, 2), 'c t', { bg: 'FFFF99' }); fila.M = c(num(m, 2), 'c t'); fila.N = c(num(C.r2(m - j), 2), 'c t');
+            fila.O = c(fechas.map(fechaCorta).join(' - '), 'c t'); fila.P = c(U.esc(deps.join(' - ')), 'c t');
+          }
+          R(15, fila);
+        });
+        const ft = { A: c('TOTAL', 'b c md', { bg: 'FFFF00' }), B: c('', 'md', { bg: 'FFFF00', s: 2 }) };
+        ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'].forEach((k) => (ft[k] = c(tot[k] !== undefined ? U.num(tot[k], 2) : '', 'b d md', { bg: 'FFFF00' })));
+        ft.N = c(U.num(C.r2(tot.M - tot.J), 2), 'b d md', { bg: 'FFFF00' });
+        R(18, ft);
+        return `<table class="xl">${X.colgroup(anchos)}<tbody>${h}</tbody></table>`;
+      };
+      const liq = gruposMes.filter((g) => g !== 'gnv');
+      let html = vacioMes + (liq.length ? tabla(liq, 'CUADRO VENTA A PRECIO INTERNACIONAL', 'LITROS') : '');
+      if (gruposMes.includes('gnv')) html += '<br>' + tabla(['gnv'], 'CUADRO VENTA A PRECIO INTERNACIONAL GNV', 'METROS CÚBICOS');
+      return { html: html + '<p class="ayuda">Litros a precio internacional según los arqueos de los operadores. Los números de factura (columna C) llegarán con el libro de ventas.</p>' };
+    }
+
+    // ---------- PRECIOS: precios vigentes desde cada fecha ----------
+    function hojaPrecios() {
+      const hist = S.cat.preciosHist || [];
+      const grupoPrecio = (g) => { const p = S.cat.productos.find((x) => x.grupo_deposito === g && x.tipo !== 'glp'); return p ? p.grupo_precio : g; };
+      const cols3 = [['diesel', 'DIESEL'], ['gasolina', 'GASOLINA'], ['gnv', 'GNV']];
+      const fechas = [...new Set(hist.filter((h) => cols3.some(([g]) => grupoPrecio(g) === h.grupo)).map((h) => h.vigente_desde))].sort();
+      const COLS = 'ABCDEFG'.split('');
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      R(15, { A: c('PRECIOS DE VENTA POR PRODUCTO (Bs./Lt.)', 'b c t', { bg: 'BFBFBF', s: 3 }) });
+      R(15, { A: c('Una fila por cada fecha en que cambió algún precio. Los precios se cambian en Administración → Precios.', 's9 t', { s: 7 }) });
+      R(12.75, {});
+      const cab = (t) => c(t, 'b c m w s8 md', { bg: 'FFFFFF,558ED5' });
+      R(30, { A: cab('VIGENTE DESDE'), B: cab('DIESEL'), C: cab('GASOLINA'), D: cab('GNV'), E: cab('DIESEL INTERNAC.'), F: cab('GASOLINA INTERNAC.'), G: cab('GNV INTERNAC.') });
+      fechas.forEach((f) => {
+        const fila = { A: c(f <= '2000-01-01' ? 'Inicio' : U.fecha(f), 'c t', { bg: 'FFC000' }) };
+        cols3.forEach(([g], i) => {
+          const pr = C.precioEnFecha(hist, grupoPrecio(g), f);
+          fila['BCD'[i]] = c(pr ? U.num(pr.nac, 2) : '', 'd t'); fila['EFG'[i]] = c(pr && pr.intl != null ? U.num(pr.intl, 2) : '', 'd t');
+        });
+        R(15, fila);
+      });
+      if (!fechas.length) R(15, { A: c('Sin historial de precios.', 't', { s: 7 }) });
+      return { html: `<table class="xl">${X.colgroup([16, 13, 13, 13, 13, 13, 13])}<tbody>${h}</tbody></table>` };
+    }
+
+    // ---------- CONSOLIDADO: resumen de cada día del mes ----------
+    function hojaConsolidado() {
+      const L = (i) => { let s = ''; i += 1; while (i > 0) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+      const COLS = Array.from({ length: 40 }, (_, i) => L(i)); // A..AN
+      const anchos = [13.71, 11, 12.29, 11, 13.43, 12.86, 10, 13.43, 8.86, 9.29, 6.86, 9.57, 10, 5.43, 9.29, 9.71, 5.43, 9.57, 8.71, 5.43, 13, 7.86, 12, 13, 11.57, 13, 9.43, 9.29, 21.57, 23, 14, 11.14, 13.14, 12.14, 18, 14, 12.43, 17.86, 13.43, 16.71];
+      const BG = { B: 'DBEEF4', C: 'FFFFCC', D: 'D7E4BD', E: 'DBEEF4', F: 'FFFFCC', G: 'D7E4BD', H: 'FFFF00', I: 'DBEEF4', J: 'FFFFCC', K: 'D7E4BD', L: 'DBEEF4', M: 'FFFFCC', N: 'D7E4BD',
+        O: 'D7E4BD', P: 'D7E4BD', Q: 'D7E4BD', R: 'DBEEF4', S: 'FFFFCC', T: 'D7E4BD', U: 'FFFF00', V: 'FFFF00', W: 'FFFF00', Z: 'DCE6F2', AB: 'DCE6F2', AE: 'DCE6F2', AG: 'DCE6F2', AH: 'FFFFCC', AI: 'FFFFCC', AN: 'FFFF00' };
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      const az = (t, o) => c(t, 'b c m w s8 dd bco', { bg: '333399', ...(o || {}) });
+      R(31.7, { A: c('CONSOLIDADO', 'b c m s14', { s: 23 }), X: c(tituloMes, 'b m s14', { s: 17 }) });
+      R(26.25, { A: c('EE°SS°  ' + U.esc(corto), 'b c s16', { s: 40 }) });
+      R(29.25, { AJ: c('DIF PRECIO INTERNACIONAL', 'b c m s8 dd', { s: 4, bg: 'FAC090' }), AN: az('SUMA TOTAL DIESEL GASOLINA-GNV') });
+      R(24, { A: az('FECHA'), B: az('LITROS', { s: 2 }), D: az('M³'), E: az('BOLIVIANOS', { s: 2 }), G: az(''), H: az('TOTAL'), I: az('PRUEBA DE MANGUERA', { s: 3 }), L: az('CONSUMO PROPIO', { s: 3 }),
+        O: az('POST PAGOS', { s: 3 }), R: az('PAGOS ANTICIPADOS', { s: 3, title: 'Pre pagos (vales) y pre pagos con instructivo de la DNES' }), U: az('VENTA NETA LIQUIDOS'), V: az('VENTA NETA GNV'), W: az('TOTAL GENERAL'),
+        X: az('No. DEPÓSITO INGRESADO GNV'), Y: az('FECHA DE DEPOSITO GNV'), Z: az('MONTO DE DEPOSITO GNV'), AA: az('FECHA DE ATC GNV'), AB: az('MONTO DE ATC GNV'), AC: az('No. DEPÓSITO GE - DO'),
+        AD: az('FECHA DEPOSITO GE - DO'), AE: az('MONTO DE DEPOSITO GE - DO'), AF: az('FECHA DE DEP. ATC'), AG: az('MONTO DEP. ATC'), AH: az('MONTO INGRESADO GNV NAL.'), AI: az('MONTO INGRESADO LÍQUIDOS NAL.'),
+        AJ: c('No. DEPÓSITO GNV', 'b c m w s8 dd', { bg: 'E6B9B8' }), AK: c('MONTO INGRESADO GNV', 'b c m w s8 dd', { bg: 'E6B9B8' }), AL: c('No. DEPOSITO INGRESADO', 'b c m w s8 dd', { bg: 'E6B9B8' }),
+        AM: c('MONTO INGRESADO', 'b c m w s8 dd', { bg: 'E6B9B8' }), AN: az('') });
+      const p5 = { A: az('') };
+      [['B', 'C', 'D'], ['E', 'F', 'G'], ['I', 'J', 'K'], ['L', 'M', 'N'], ['O', 'P', 'Q'], ['R', 'S', 'T']].forEach(([a, b, d]) => {
+        p5[a] = c('DIESEL', 'b c m s7 md', { bg: 'FFFFFF,4F81BD' }); p5[b] = c('GASOLINA', 'b c m s7 md', { bg: 'FFFFFF,C00000' }); p5[d] = c('GNV', 'b c m s7 md', { bg: 'DCFBA3' });
+      });
+      ['H', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AN'].forEach((k) => (p5[k] = az('')));
+      ['AJ', 'AK', 'AL', 'AM'].forEach((k) => (p5[k] = c('', 'dd', { bg: 'E6B9B8' })));
+      R(16.5, p5);
+      const NUMS = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'Z', 'AB', 'AE', 'AG', 'AH', 'AI', 'AK', 'AM', 'AN'];
+      const tot = {}; NUMS.forEach((k) => (tot[k] = 0));
+      const sal = { lit: { pr: {}, co: {}, an: {}, po: {} } };
+      let facturado = 0, hayFact = false, difRef = 0;
+      const COL = { diesel: 0, gasolina: 1, gnv: 2 };
+      dias.forEach((f) => {
+        const d = dia[f];
+        const v = {}; NUMS.forEach((k) => (v[k] = 0));
+        const fila = { A: c(U.fecha(f), 'b c t gar', { bg: 'FFFFCC' }) };
+        const deps = [], fechasDep = [], depsIntl = [], depsGnv = [], fechasGnv = [];
+        if (d) {
+          Object.entries(d.calc.porGrupo).forEach(([g, p]) => {
+            if (!(g in COL)) return;
+            const i = COL[g]; const pr = C.n(p.precio); const s = p.salidas || {};
+            const litCon = C.n(s.calibracion) + C.n(s.verificacion) + C.n(s.empresas), litSin = C.n(s.muestras) + C.n(s.consumo), litAnt = C.n(s.anticipado) + C.n(s.instructivo);
+            v['BCD'[i]] = C.n(p.total); v['EFG'[i]] = C.r2(C.n(p.total) * pr);
+            v['IJK'[i]] = C.r2(litCon * pr); v['LMN'[i]] = C.r2(litSin * pr); v['OPQ'[i]] = C.r2(C.n(s.post_pago) * pr); v['RST'[i]] = C.r2(litAnt * pr);
+            [['pr', litCon], ['co', litSin], ['an', litAnt], ['po', C.n(s.post_pago)]].forEach(([k, l]) => (sal.lit[k][g] = (sal.lit[k][g] || 0) + l));
+            const bo = (d.datos.boletas || {})[g] || {};
+            if (g === 'gnv') {
+              v.Z += C.n(p.efectivo); v.AB += C.n(p.pos); v.AK += C.n(p.diferencial);
+              if (bo.numero) depsGnv.push(bo.numero); if (bo.fecha) fechasGnv.push(bo.fecha);
+            } else {
+              v.AE += C.n(p.efectivo); v.AG += C.n(p.pos); v.AM += C.n(p.diferencial);
+              if (bo.numero) deps.push(bo.numero); if (bo.fecha && !fechasDep.includes(bo.fecha)) fechasDep.push(bo.fecha);
+              if (bo.numero_intl && !depsIntl.includes(bo.numero_intl)) depsIntl.push(bo.numero_intl);
+            }
+            difRef += C.n(p.difRef);
+            if (p.facturado != null) { facturado += C.n(p.facturado); hayFact = true; }
+          });
+          v.H = v.E + v.F + v.G;
+          v.U = v.E + v.F - v.I - v.J - v.L - v.M - v.O - v.P - v.R - v.S;
+          v.V = v.G - v.K - v.N - v.Q;
+          v.W = v.H - ['I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T'].reduce((s, k) => s + v[k], 0);
+          v.AH = v.Z + v.AB; v.AI = v.AE + v.AG; v.AN = v.AH + v.AI + v.AK + v.AM;
+        }
+        NUMS.forEach((k) => { tot[k] += v[k]; fila[k] = c(d ? num(v[k], 2) : '', 'd t', BG[k] ? { bg: BG[k] } : undefined); });
+        fila.I.k += ' azul';
+        const txt = (k, t, o) => (fila[k] = c(t, 'c t', o));
+        txt('X', d ? U.esc(depsGnv.join('-')) || '-' : ''); txt('Y', d ? fechasGnv.map(U.fecha).join('-') || '-' : ''); txt('AA', d && v.AB ? U.fecha(f) : '');
+        txt('AC', U.esc(deps.join('-')), { bg: 'FFFFFF' }); txt('AD', fechasDep.map(U.fecha).join('-'), { bg: 'FFFFFF' });
+        txt('AF', d && v.AG ? U.fecha(f) : '', { title: 'Fecha de los cobros con tarjeta (POS) del día' }); txt('AJ', '');
+        txt('AL', d ? U.esc(depsIntl.join('-')) || '-' : '', { bg: 'FFFFFF' });
+        R(12, fila);
+      });
+      const ft = { A: c('TOTAL PARC.', 'b t s9', { bg: 'FFC000' }) };
+      COLS.slice(1).forEach((k) => (ft[k] = c(NUMS.includes(k) ? num(tot[k], 2) : '', 'b d t', { bg: ['AJ', 'AK', 'AL', 'AM', 'AN'].includes(k) ? 'D9D9D9' : 'FFC000' })));
+      R(13.5, ft);
+      // Resumen de salidas en litros y Bs (filas 38 a 42)
+      const res = [['PRBA MANG.', 'pr', ['I', 'J', 'K']], ['CONS.PROPIO', 'co', ['L', 'M', 'N']], ['PAG ANTICIP.', 'an', ['R', 'S', 'T']], ['POST-PAGO', 'po', ['O', 'P', 'Q']]];
+      const neto = { B: tot.B, C: tot.C, D: tot.D, E: tot.E, F: tot.F, G: tot.G, H: tot.H };
+      res.forEach(([t, k, cols]) => {
+        const l = ['diesel', 'gasolina', 'gnv'].map((g) => sal.lit[k][g] || 0); const b = cols.map((x) => tot[x]);
+        ['B', 'C', 'D'].forEach((x, i) => (neto[x] -= l[i])); ['E', 'F', 'G'].forEach((x, i) => (neto[x] -= b[i])); neto.H -= b[0] + b[1] + b[2];
+        R(13.5, { A: c(t, 'b t s8'), B: c(num(l[0], 2), 'b d t', { bg: 'C6D9F1' }), C: c(num(l[1], 2), 'b d t', { bg: 'FFFFCC' }), D: c(num(l[2], 2), 'b d t', { bg: 'D7E4BD' }),
+          E: c(num(b[0], 2), 'd t', { bg: 'DBEEF4' }), F: c(num(b[1], 2), 'd t', { bg: 'FFFFCC' }), G: c(num(b[2], 2), 'd t', { bg: 'D7E4BD' }), H: c(num(b[0] + b[1] + b[2], 2), 'd t', { bg: 'FFFF00' }) });
+      });
+      const fNeto = { A: c('TOTAL', 'b md s8', { bg: 'FFFF00' }) };
+      ['B', 'C', 'D', 'E', 'F', 'G', 'H'].forEach((k) => (fNeto[k] = c(num(neto[k], 2), 'b d md', { bg: 'FFFF00' })));
+      R(13.5, fNeto);
+      R(13.5, {});
+      R(13.5, { A: c('NOTA.- En las Pruebas de manguera el producto vuelve a retornar a los tanques.', 'b', { s: 12 }) });
+      R(13.5, { A: c('ACLARACION:', 'b', { s: 3 }) });
+      const H42 = neto.H, H49 = tot.AM + tot.AK, H52 = tot.O + tot.P + tot.Q;
+      const dif = hayFact ? C.r2(facturado - H42 - H49 - difRef - 0 - H52) : null;
+      const pie = [
+        ['Monto Facturado para IVA Bs.- ', hayFact ? U.num(facturado, 2) : 'Sin libro de ventas', 'TOTAL VENTAS PARA IVA', tot.W],
+        ['Monto Precio Internacional Bs.-', num(H49, 2), 'DIFERENCIA PRECIO INTERNACIONAL', H49],
+        ['Monto Precio Referencial Bs.-', num(difRef, 2), 'PAGO ANTICIPADO', tot.R + tot.S + tot.T],
+        ['Monto Facturado Pre-pago Bs.-', '-', 'DEPOSITADO DIFERENCIA PRECIO INTERNACIONAL', tot.AM],
+        ['Monto Facturado Post-pago Bs.-', num(H52, 2), 'DEPOSITADO PRECIO NACIONAL', tot.AH + tot.AI],
+        ['Diferencia', dif == null ? '—' : U.num(dif, 2), 'SUMA DE IGUALES', null],
+      ];
+      const iguales = tot.W + H49 + (tot.R + tot.S + tot.T) + tot.AM + tot.AH + tot.AI;
+      pie.forEach(([t1, v1, t2, v2], i) => R(15, {
+        E: c(t1, i === 5 ? 'b' : '', { s: 3 }), H: c(v1, 'b d' + (i === 5 && dif != null ? (Math.abs(dif) >= 0.01 ? ' mal' : ' bien') : ''), i === 0 ? { title: 'Suma del libro de ventas importado de Hydra' } : undefined),
+        AG: c(t2, 's9 t', { s: 6 }), AM: c(v2 == null ? '' : num(v2, 2), 'b d t s9'), AN: c(i === 5 ? num(iguales, 2) : '', 'b d t s9', i === 5 ? { bg: 'D9D9D9' } : undefined),
+      }));
+      return { html: vacioMes + `<table class="xl conso">${X.colgroup(anchos)}<tbody>${h}</tbody></table>
+        <p class="ayuda">Montos en Bs con el precio nacional de cada día. «Pagos anticipados» incluye los pre pagos con instructivo de la DNES. La fecha de ATC es la del día de los cobros con tarjeta. Las columnas de la hoja oculta «Arq. de Caja» no se usan.</p>` };
+    }
+
+    function hojaPendiente(hj) {
+      return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
+        <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
+    }
+
+    function armar(id) {
+      const hj = HOJAS.find((x) => x.id === id);
+      if (!hj.listo) return hojaPendiente(hj);
+      if (id === 'arq') return hojaArq();
+      if (id.startsWith('fin-')) { const g = id.slice(4); return gruposMes.includes(g) || dias.some((f) => dia[f] && dia[f].calc.porGrupo[g]) ? hojaFin(g) : { html: `<div class="aviso azul">No hay ventas de ${U.esc(P.BLOQUE[g].financiera)} en este mes (el producto no está activo en el catálogo).</div>${hojaFin(g).html}` }; }
+      if (id === 'syr') return hojaSyr();
+      if (id === 'metters') return hojaMetters(P.ORDEN, false);
+      if (id.startsWith('metter-')) return hojaMetters([id.slice(7)], true);
+      if (id === 'vta') return hojaVta();
+      if (id === 'precios') return hojaPrecios();
+      if (id === 'consolidado') return hojaConsolidado();
+      return hojaPendiente(hj);
+    }
+
+    const opciones = HOJAS.map((hj) => `<option value="${hj.id}"${hj.id === hojaId ? ' selected' : ''}>${U.esc(hj.t)}${hj.listo ? '' : ' (próximamente)'}</option>`).join('');
+    const pestanas = HOJAS.map((hj) => `<button type="button" data-h="${hj.id}" class="${hj.id === hojaId ? 'activa' : ''}${hj.listo ? '' : ' pend'}"${hj.color ? ` style="--tab:#${hj.color}"` : ''}>${U.esc(hj.t)}</button>`).join('');
+    cont.innerHTML = `
+      <div class="titulo-pag"><h1>Consolidado de líquidos · ${U.esc(tituloMes)}</h1>
+        <div class="acciones"><button id="exp" ${cierres.length ? '' : 'disabled'}>Exportar mes a Excel</button></div></div>
+      <form class="filtros tarjeta" id="f-libro">
+        <label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}" max="${mesDe(U.hoy())}"></label>
+        <label class="campo campo-hoja"><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
+        <button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>
+      </form>
+      <p class="ayuda">${conCierre.length} de ${dias.length} días con cierre guardado. Las hojas marcadas «próximamente» llegan en los siguientes pasos.</p>
+      <div class="libro-xl libro-mes">
+        <div class="hoja-xl" id="hoja"></div>
+        <div class="pestanas-xl abajo" role="tablist">${pestanas}</div>
+      </div>`;
+
+    const $ = (s) => cont.querySelector(s);
+    const mostrarHoja = (id) => {
+      hojaId = id;
+      $('#sel-hoja').value = id;
+      cont.querySelectorAll('.pestanas-xl button').forEach((b) => b.classList.toggle('activa', b.dataset.h === id));
+      const act = cont.querySelector(`.pestanas-xl button[data-h="${id}"]`); const barra = act && act.parentElement; if (barra) barra.scrollLeft = Math.max(0, act.offsetLeft - barra.clientWidth / 2 + act.offsetWidth / 2);
+      const r = armar(id);
+      const caja = $('#hoja');
+      caja.innerHTML = r.html;
+      if (r.despues) r.despues(caja);
+      history.replaceState(null, '', `#/consolidado?mes=${mes}&hoja=${id}`);
+    };
+    const mover = (paso) => { const i = HOJAS.findIndex((h) => h.id === hojaId); const j = (i + paso + HOJAS.length) % HOJAS.length; mostrarHoja(HOJAS[j].id); };
+    $('#sel-hoja').onchange = (e) => mostrarHoja(e.target.value);
+    $('#ant').onclick = () => mover(-1);
+    $('#sig').onclick = () => mover(1);
+    cont.querySelectorAll('.pestanas-xl button').forEach((b) => (b.onclick = () => mostrarHoja(b.dataset.h)));
+    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(`consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
+    $('#f-libro').onsubmit = (e) => e.preventDefault();
+    $('#exp').onclick = () => {
+      const porFecha = {};
+      arqs.filter((a) => a.estado !== 'borrador').forEach((a) => (porFecha[a.fecha] = porFecha[a.fecha] || []).push(a));
+      S.exportarCierresExcel(`SAES_consolidado_${mes}.xlsx`, cierres, S.cat.productos, estNombre, porFecha);
+    };
+    mostrarHoja(hojaId);
+  };
+})();

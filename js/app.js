@@ -15,6 +15,7 @@
       { ruta: 'llamadas', t: 'Llamadas de atención', roles: TODOS, i: 'sobre' },
     ] },
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
+      { ruta: 'consolidado', t: 'Libro del mes', roles: GEST, i: 'hoja' },
       { ruta: 'cierres', t: 'Arqueo general diario', roles: GEST, i: 'tabla' },
     ] },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
@@ -61,6 +62,7 @@
     { re: /^deposito\/nuevo$/, v: 'depositoNuevo', roles: ['supervisor', 'administrador'] },
     { re: /^deposito\/(.+)$/, v: 'deposito', roles: ['supervisor', 'administrador'] },
     { re: /^cierres$/, v: 'cierres', roles: ['supervisor', 'administrador'] },
+    { re: /^consolidado$/, v: 'consolidado', roles: ['supervisor', 'administrador'] },
     { re: /^cierre\/(.+)$/, v: 'cierre', roles: ['supervisor', 'administrador'] },
     { re: /^reportes$/, v: 'reportes', roles: ['supervisor', 'administrador'] },
     { re: /^precios$/, v: 'precios', roles: ['supervisor', 'administrador'] },

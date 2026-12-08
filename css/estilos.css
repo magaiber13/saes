@@ -405,3 +405,14 @@ dialog.dialogo form { padding: 20px; }
 .xl .ar { font-family: Arial, Helvetica, sans-serif; }
 .xl .bco { color: #fff; }
 .xl .s7 { font-size: 7pt; }
+/* Consolidado de líquidos: libro del mes */
+.xl .s16 { font-size: 16pt; } .xl .azul { color: #1f497d; } .xl .gar { font-family: Garamond, "EB Garamond", Georgia, serif; }
+.campo-hoja { flex: 1 1 220px; min-width: 0; } .campo-hoja select { width: 100%; min-width: 0; }
+.libro-mes .hoja-xl { min-height: 320px; }
+.pestanas-xl.abajo { border-bottom: none; border-top: 1px solid #b7b7b7; padding: 0 6px 4px; align-items: flex-start; }
+.pestanas-xl.abajo button { border-top: none; border-bottom: 1px solid #b7b7b7; box-shadow: inset 0 -3px 0 var(--tab, transparent); }
+.pestanas-xl.abajo button.activa { border-bottom: 2px solid #217346; box-shadow: inset 0 -3px 0 var(--tab, transparent); }
+.pestanas-xl.abajo button.pend { color: #888; font-style: italic; }
+.dia-xl { margin: 14px 0 4px; font-weight: 600; font-size: .92rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dia-xl.sin { font-weight: 400; color: #666; margin: 6px 0; }
+.hoja-pendiente { max-width: 640px; padding: 18px 8px; } .hoja-pendiente h2 { margin-top: 0; }
