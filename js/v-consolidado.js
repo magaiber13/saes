@@ -80,7 +80,7 @@
       const cierre = cierres.find((x) => x.fecha === f);
       if (!cierre) return;
       const facturado = {};
-      ventas.filter((v) => v.fecha === f).forEach((v) => (facturado[v.grupo] = C.n(v.importe)));
+      S.srv.llenarFacturado(facturado, ventas.filter((v) => v.fecha === f));
       const arqueos = arqs.filter((a) => a.fecha === f && a.estado !== 'borrador');
       const datos = U.copia(cierre.datos || {}); datos.mangueras = datos.mangueras || []; datos.salidas = datos.salidas || {}; datos.boletas = datos.boletas || {};
       const calc = (cierre.calculo && cierre.calculo.porGrupo) ? cierre.calculo : S.srv.calcularCierre(f, datos, arqueos, facturado);
@@ -752,7 +752,7 @@
           const [c1, c2, c3, c4, c5] = colsDe(k);
           const p = d && d.calc.porGrupo[g]; const s = (p && p.salidas) || {};
           const lit = p ? C.n(s.anticipado) + C.n(s.instructivo) : 0; const pr = p ? C.n(p.precio) : 0; const bs = C.r2(lit * pr);
-          const pago = d ? C.n((d.datos.pagos_anticipados || {})[g]) : 0;
+          const pago = d ? C.n(S.srv.pagosAnticipadosDia(d.datos, d.facturado)[g]) : 0;
           tot[k].lit += lit; tot[k].bs += bs; tot[k].pago = (tot[k].pago || 0) + pago; saldo[k] = C.r2(saldo[k] + pago - bs);
           fila[c1] = c(pago ? num(pago, 2) : '', 'd t', { bg: 'FFFFFF' }); fila[c2] = c(p ? num(lit, 2) : '', 'd t', { bg: 'FFFFFF' }); fila[c3] = c(p ? num(bs, 2) : '', 'd t', { bg: 'FFFF99' });
           fila[c4] = c('', 'd t', { bg: 'FFFF99' }); fila[c5] = c(p ? num(saldo[k], 2) : '', 'd t', { bg: 'FFFF99', title: 'Saldo sin el saldo del mes anterior (aún no se carga)' });

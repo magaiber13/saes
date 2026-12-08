@@ -231,7 +231,7 @@
     const pendientes = arqueosDia.filter((a) => ['borrador', 'enviado', 'en_revision'].includes(a.estado));
     const anterior = anteriores[0] || null;
     const facturado = {};
-    ventas.forEach((v) => (facturado[v.grupo] = C.n(v.importe)));
+    srv.llenarFacturado(facturado, ventas);
     const datos = cierre ? U.copia(cierre.datos) : srv.datosInicialesCierre(fecha, arqueos, anterior);
     // productos o mangueras nuevos desde que se guardó el cierre
     if (cierre) srv.datosInicialesCierre(fecha, arqueos, anterior).mangueras.forEach((m) => { if (!datos.mangueras.some((x) => x.producto_id === m.producto_id && x.disp === m.disp && x.lado === m.lado)) datos.mangueras.push(m); });
@@ -263,8 +263,16 @@
     return { mangueras, salidas, boletas: {} };
   };
 
+  // facturado: {grupo: importe del libro de ventas, pgat: {grupo: facturas de pago anticipado (PGAT)}}
+  srv.llenarFacturado = (facturado, ventas) => {
+    facturado.pgat = {};
+    ventas.forEach((v) => { facturado[v.grupo] = C.n(v.importe); if (C.n(v.pago_anticipado)) facturado.pgat[v.grupo] = C.n(v.pago_anticipado); });
+    return facturado;
+  };
+  // Pago anticipado facturado en el día: el detectado en el libro (PGAT), salvo que se haya corregido a mano en el cierre
+  srv.pagosAnticipadosDia = (datos, facturado) => ({ ...((facturado || {}).pgat || {}), ...((datos || {}).pagos_anticipados || {}) });
   srv.calcularCierre = (fecha, datos, arqueos, facturado) =>
-    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: datos.pagos_anticipados });
+    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: srv.pagosAnticipadosDia(datos, facturado) });
 
   // Guarda el cierre (borrador o cerrado). cerrar: true cierra el día; estado 'borrador' con motivo lo reabre.
   srv.guardarCierre = async ({ fecha, cierre, datos, arqueos, facturado, observacion, estado, motivo }) => {
@@ -299,7 +307,7 @@
     return C.resumirLibroVentas(filas.slice(1));
   };
   srv.guardarLibroVentas = async (resumen, nombreArchivo) => {
-    const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
+    const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, pago_anticipado: d.pago_anticipado || 0, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
     return db().upsert('ventas_facturadas', filas, ['estacion_id', 'fecha', 'grupo']);
   };
 })();

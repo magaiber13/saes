@@ -1,5 +1,5 @@
 -- =====================================================================
--- SAES · Migración 2026-12-08: vales (consumo propio y pre-pago)
+-- SAES · Migración 2026-12-08: vales (consumo propio y pre-pago) y pagos anticipados del libro de ventas
 -- Ejecutar UNA VEZ en Supabase (SQL Editor) antes de publicar la versión
 -- que trae las hojas CONSUMO PROPIO y VALES - PRE-PAGO vale por vale.
 -- No modifica ni borra datos existentes. Se puede volver a ejecutar sin daño.
@@ -43,3 +43,10 @@ drop policy if exists editar on public.vales;
 create policy leer   on public.vales for select to authenticated using (public.es_gestor());
 create policy crear  on public.vales for insert to authenticated with check (public.es_gestor());
 create policy editar on public.vales for update to authenticated using (public.es_gestor());
+
+-- ---------------------------------------------------------------------
+-- Libro de ventas: parte del importe que son facturas de PAGO ANTICIPADO
+-- (en el libro de Hydra llevan «PGAT» y números en lugar de la placa).
+-- No son venta de combustible del día: el cuadre IVA las resta.
+-- ---------------------------------------------------------------------
+alter table public.ventas_facturadas add column if not exists pago_anticipado numeric(14,2) not null default 0;

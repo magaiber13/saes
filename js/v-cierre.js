@@ -19,7 +19,7 @@
       const res = await S.srv.leerLibroVentas(archivo);
       if (!res.dias.length) { U.toast('El archivo no tiene facturas de gasolina, diésel ni GNV.', 'error'); return false; }
       const fechas = res.dias.map((d) => d.fecha);
-      const ok = await U.confirmar('Importar libro de ventas', `<b>${U.esc(archivo.name)}</b><br>${U.entero(res.facturas)} facturas válidas y ${res.anuladas} anuladas, del ${U.fecha(fechas[0])} al ${U.fecha(fechas[fechas.length - 1])}.<br>Se guardará el total facturado por día y producto. Si esos días ya estaban importados, se reemplazan.`, 'Importar');
+      const ok = await U.confirmar('Importar libro de ventas', `<b>${U.esc(archivo.name)}</b><br>${U.entero(res.facturas)} facturas válidas y ${res.anuladas} anuladas${res.pgat ? `, de ellas ${res.pgat} de pago anticipado (PGAT)` : ''}, del ${U.fecha(fechas[0])} al ${U.fecha(fechas[fechas.length - 1])}.<br>Se guardará el total facturado por día y producto. Si esos días ya estaban importados, se reemplazan.`, 'Importar');
       if (!ok) return false;
       await S.srv.guardarLibroVentas(res, archivo.name);
       U.toast(`Libro de ventas importado: ${res.dias.length} días y productos.`);
@@ -239,9 +239,10 @@
 
     // ---------- Cuadre IVA ----------
     datos.pagos_anticipados = datos.pagos_anticipados || {};
+    const pgatLibro = (x.facturado || {}).pgat || {};
     const hojaIva = `<table class="xl">${colgroup([16, 20, 20, 20, 20, 16])}<tbody>
       ${filaXL('ABCDEF'.split(''), 30, { A: c('PRODUCTO', 'b c m md', { bg: 'FFFFCC' }), B: c('FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'b c m w md', { bg: 'FFFFCC' }), C: c('VENTA SEGÚN P. FINANCIERA, SIN RESTAR POST PAGO (Bs)', 'b c m w md', { bg: 'FFFFCC' }), D: c('EFECTIVO DEPOSITADO POR PRECIO INTERNACIONAL (Bs)', 'b c m w md', { bg: 'FFFFCC' }), E: c('PAGO ANTICIPADO FACTURADO ESTE DÍA (Bs)', 'b c m w md', { bg: 'FFFFCC', title: 'Si un cliente pagó por adelantado este día, el libro de ventas trae esa factura; anótala aquí para que no salga como diferencia' }), F: c('DIFERENCIA', 'b c m md', { bg: 'FFFFCC' }) })}
-      ${bloques.map((bl) => filaXL('ABCDEF'.split(''), 18, { A: c(P.BLOQUE[bl.grupo].corto, 'b t s11', { bg: P.BLOQUE[bl.grupo].salida }), B: c('', 'd t s11', { r: `iva-f-${bl.grupo}` }), C: c('', 'd t s11', { r: `iva-m-${bl.grupo}` }), D: c('', 'd t s11', { r: `iva-p-${bl.grupo}` }), E: c(inNum(`min="0" data-pa="${bl.grupo}" title="Pago anticipado facturado este día (Bs)"`, datos.pagos_anticipados[bl.grupo] ?? ''), 't xc s11'), F: c('', 'b d t s11', { r: `iva-d-${bl.grupo}` }) })).join('')}
+      ${bloques.map((bl) => filaXL('ABCDEF'.split(''), 18, { A: c(P.BLOQUE[bl.grupo].corto, 'b t s11', { bg: P.BLOQUE[bl.grupo].salida }), B: c('', 'd t s11', { r: `iva-f-${bl.grupo}` }), C: c('', 'd t s11', { r: `iva-m-${bl.grupo}` }), D: c('', 'd t s11', { r: `iva-p-${bl.grupo}` }), E: c(inNum(`min="0" data-pa="${bl.grupo}" title="${pgatLibro[bl.grupo] != null ? 'Detectado en el libro de ventas (facturas PGAT): ' + U.num(pgatLibro[bl.grupo], 2) + '. Corrígelo solo si hace falta.' : 'Pago anticipado facturado este día (Bs)'}"`, datos.pagos_anticipados[bl.grupo] ?? pgatLibro[bl.grupo] ?? ''), 't xc s11'), F: c('', 'b d t s11', { r: `iva-d-${bl.grupo}` }) })).join('')}
       </tbody></table>
       <p class="ayuda">Diferencia = facturado − venta (total efectivo de P. Financiera más el post pago, que también se factura) − depositado por precio internacional − pago anticipado facturado ese día. Los vales de pre-pago, el consumo propio y las calibraciones no generan factura en Hydra; el pago anticipado sí se factura el día en que el cliente paga, por eso se anota aparte. Debe dar 0.</p>`;
 
@@ -250,7 +251,7 @@
       $$(root, '[data-mi]').forEach((el) => (datos.mangueras[Number(el.dataset.mi)][el.dataset.mk] = el.value));
       $$(root, '[data-sg]').forEach((el) => ((datos.salidas[el.dataset.sg] = datos.salidas[el.dataset.sg] || {})[el.dataset.sk] = el.value === '' ? 0 : C.n(el.value)));
       $$(root, '[data-bg]').forEach((el) => (boleta(el.dataset.bg)[el.dataset.bk] = el.value.trim()));
-      $$(root, '[data-pa]').forEach((el) => { datos.pagos_anticipados = datos.pagos_anticipados || {}; if (el.value === '') delete datos.pagos_anticipados[el.dataset.pa]; else datos.pagos_anticipados[el.dataset.pa] = C.n(el.value); });
+      $$(root, '[data-pa]').forEach((el) => { datos.pagos_anticipados = datos.pagos_anticipados || {}; const lib = ((x.facturado || {}).pgat || {})[el.dataset.pa]; if (el.value === '' && lib == null) delete datos.pagos_anticipados[el.dataset.pa]; else if (el.value !== '' && lib != null && C.n(el.value) === C.n(lib)) delete datos.pagos_anticipados[el.dataset.pa]; else datos.pagos_anticipados[el.dataset.pa] = el.value === '' ? 0 : C.n(el.value); });
       return datos;
     }
     const pon0 = (root, r, txt, cls) => { const el = root.querySelector(`[data-r="${r}"]`); if (!el) return; el.textContent = txt; el.classList.remove('mal', 'bien'); if (cls) el.classList.add(cls); };
@@ -306,7 +307,7 @@
     const { bloques, calc0, arqLiquidos, cerrado } = L;
     const pendientesHtml = x.pendientes.length ? `<div class="aviso amarillo"><b>Hay ${x.pendientes.length} arqueo(s) de este día sin revisar.</b> El POS y las sugerencias pueden cambiar.
       <details><summary>Ver cuáles</summary>${x.pendientes.map((q) => `${U.esc(q.turno)} · ${U.esc(S.srv.nombreProducto(q.producto_id))} · ${U.esc(q.operador_nombre)} (${S.ESTADOS[q.estado].t})`).join('<br>')}</details></div>` : '';
-    const ventasHtml = x.ventas.length ? `<p class="ayuda">Libro de ventas importado: ${x.ventas.map((v) => `${nombreGrupo(v.grupo)} ${U.bs(v.importe)} (${v.facturas} facturas)`).join(' · ')}.</p>` : '<div class="aviso azul">Todavía no se importó el libro de ventas de este día. Puedes cerrar igual, pero sin el cuadre con lo facturado.</div>';
+    const ventasHtml = x.ventas.length ? `<p class="ayuda">Libro de ventas importado: ${x.ventas.map((v) => `${nombreGrupo(v.grupo)} ${U.bs(v.importe)} (${v.facturas} facturas${C.n(v.pago_anticipado) ? `, incluye ${U.bs(v.pago_anticipado)} de pago anticipado PGAT` : ''})`).join(' · ')}.</p>` : '<div class="aviso azul">Todavía no se importó el libro de ventas de este día. Puedes cerrar igual, pero sin el cuadre con lo facturado.</div>';
     const sugerencias = bloques.map((bl) => { const s = calc0.porGrupo[bl.grupo].sugerido; const partes = [];
       if (s.calibracion) partes.push(`calibración ${U.num(s.calibracion, 3)}`); if (s.muestras) partes.push(`muestras ANH ${U.num(s.muestras, 3)}`);
       if (s.consumo) partes.push(`consumo propio ${U.num(s.consumo, 3)}`); if (s.vales) partes.push(`vales / prepago ${U.num(s.vales, 3)} (repártelos en post pago o pre pago)`);

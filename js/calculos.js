@@ -373,7 +373,7 @@
      Columnas: C fecha (dd/mm/aaaa), I importe total, Q tipo de producto (1 gasolina, 5 diésel, 6 GNV), S estado (V válida, A anulada) */
   const TIPO_PRODUCTO = { 1: 'gasolina', 5: 'diesel', 6: 'gnv' };
   function resumirLibroVentas(filas) {
-    const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0;
+    const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0, pgat = 0;
     const fechaIso = (v) => {
       if (v instanceof Date) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
       const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -384,11 +384,13 @@
       const grupo = TIPO_PRODUCTO[Math.trunc(n(f[16]))];
       if (!fecha || !grupo) { ignoradas++; return; }
       const k = fecha + '|' + grupo;
-      const x = (res[k] = res[k] || { fecha, grupo, importe: 0, facturas: 0, anuladas: 0 });
+      const x = (res[k] = res[k] || { fecha, grupo, importe: 0, facturas: 0, anuladas: 0, pago_anticipado: 0, pgat: 0 });
       if (String(f[18] || '').trim().toUpperCase() === 'A') { x.anuladas++; anuladas++; return; }
       x.importe = r2(x.importe + n(f[8])); x.facturas++; facturas++;
+      // Factura de pago anticipado: lleva «PGAT» y números en lugar de la placa
+      if (f.some((v) => typeof v === 'string' && /\bPGAT\s*-?\s*\d+/i.test(v))) { x.pago_anticipado = r2(x.pago_anticipado + n(f[8])); x.pgat++; pgat++; }
     });
-    return { dias: Object.values(res).sort((a, b) => (a.fecha + a.grupo).localeCompare(b.fecha + b.grupo)), facturas, anuladas, ignoradas };
+    return { dias: Object.values(res).sort((a, b) => (a.fecha + a.grupo).localeCompare(b.fecha + b.grupo)), facturas, anuladas, ignoradas, pgat };
   }
 
   S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
