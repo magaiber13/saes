@@ -15,7 +15,7 @@
     { id: 'analitico', t: 'ANALITICO', listo: true },
     { id: 'arqcaja', t: 'ARQ. CAJA', listo: true },
     { id: 'vta', t: 'VTA. PREC. INT.', color: 'FFFF00', listo: true },
-    { id: 'postpagos', t: 'POST PAGOS', paso: 4, d: 'Lista de retiros con post pago (cliente, litros, institución, factura) y el cuadre del día contra el libro IVA.' },
+    { id: 'postpagos', t: 'POST PAGOS', listo: true },
     { id: 'hoja1', t: 'Hoja1', paso: 5, d: 'El libro de ventas IVA descargado de Hydra, tal cual.' },
     { id: 'fin-diesel', t: 'P. Financiera DO', color: '1F497D', listo: true },
     { id: 'fin-gasolina', t: 'P. Financiera GE', color: 'FF0000', listo: true },
@@ -685,6 +685,34 @@
       return { html, despues: (raiz) => { const s = raiz.querySelector('#rec-dia'); if (s) s.onchange = () => { const r = hojaRecibo(tipo, s.value); raiz.innerHTML = r.html; r.despues(raiz); }; } };
     }
 
+    // ---------- POST PAGOS: resumen por día (litros y Bs) de lo despachado a crédito ----------
+    function hojaPostPagos() {
+      const COLS = 'ABCDEFGHIJ'.split('');
+      let h = '';
+      const R = (alto, celdas) => (h += X.filaXL(COLS, alto, celdas));
+      const vd = (t, o) => c(t, 'b c m w s8 t', { bg: '92D050', ...(o || {}) });
+      const cab = (t, bg) => c(t, 'b c m w s8 md', { bg });
+      R(15, { A: c('POST PAGOS DEL MES (lo que se despachó a crédito y se cobra después)', 'b s12', { s: 10 }) });
+      R(12.75, {});
+      R(30, { A: cab('FECHA', 'FFFF99'), B: cab('MONTO DIESEL VENTAS IVA', '8EB4E3'), C: cab('MONTO GASOLINA VENTAS IVA', 'D99694'), D: cab('LITROS DO', '8EB4E3'), E: cab('LITROS GE', 'D99694'),
+        F: cab('PRECIO DO', '8EB4E3'), G: cab('PRECIO GE', 'D99694') });
+      const tot = { bdo: 0, bge: 0, ldo: 0, lge: 0 };
+      dias.forEach((f) => {
+        const d = dia[f];
+        const v = (g) => { const p = d && d.calc.porGrupo[g]; const lit = p ? C.n((p.salidas || {}).post_pago) : 0; const pr = p ? C.n(p.precio) : 0; return { lit, pr, bs: C.r2(lit * pr) }; };
+        const D = v('diesel'), G = v('gasolina');
+        tot.bdo += D.bs; tot.bge += G.bs; tot.ldo += D.lit; tot.lge += G.lit;
+        R(13.5, { A: c(U.fecha(f), 'c t', { bg: 'FFFF99' }), B: c(d ? num(D.bs, 2) : '', 'd t', { bg: 'EEECE1' }), C: c(d ? num(G.bs, 2) : '', 'd t', { bg: 'EEECE1' }),
+          D: c(d ? num(D.lit, 2) : '', 'd t', { bg: 'C6D9F1' }), E: c(d ? num(G.lit, 2) : '', 'd t', { bg: 'F2DCDB' }), F: c(d ? U.num(D.pr, 2) : '', 'd t'), G: c(d ? U.num(G.pr, 2) : '', 'd t') });
+      });
+      R(15, { A: c('TOTAL', 'b c t', { bg: 'FFFF99' }), B: c(num(tot.bdo, 2), 'b d t', { bg: '7F7F7F' }), C: c(num(tot.bge, 2), 'b d t', { bg: '7F7F7F' }), D: c(num(tot.ldo, 2), 'b d t', { bg: '558ED5' }), E: c(num(tot.lge, 2), 'b d t', { bg: '558ED5' }) });
+      R(12.75, {});
+      R(13.5, { A: c('TOTAL GENERAL DE VENTAS (DO)', 'b t', { s: 3, bg: '92D050' }), D: vd(num(tot.ldo, 3)), E: vd(num(tot.bdo, 2)) });
+      R(13.5, { A: c('TOTAL GENERAL DE VENTAS (GE)', 'b t', { s: 3, bg: '92D050' }), D: vd(num(tot.lge, 3)), E: vd(num(tot.bge, 2)) });
+      return { html: vacioMes + `<table class="xl">${X.colgroup([12, 14, 14, 12, 12, 10, 10, 4, 4, 4])}<tbody>${h}</tbody></table>
+        <p class="ayuda">Los litros son los «Post pagos» que se anotan en el Arqueo general diario de cada día; el monto es litros × precio del día. En su Excel esta hoja también lista cada factura post pago (cliente, institución y N° de factura) tomada del libro de ventas: esa lista se agrega cuando el sistema guarde las facturas una por una.</p>` };
+    }
+
     function hojaPendiente(hj) {
       return { html: `<div class="hoja-pendiente"><h2>${U.esc(hj.t)}</h2><p>${U.esc(hj.d)}</p>
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
@@ -705,6 +733,7 @@
       if (id === 'arqcaja') return hojaArqCaja();
       if (id === 'ejemplo') return hojaRecibo('nac');
       if (id === 'ro') return hojaRecibo('ro');
+      if (id === 'postpagos') return hojaPostPagos();
       return hojaPendiente(hj);
     }
 
