@@ -110,6 +110,19 @@
     return db().actualizar('faltantes', f.id, { pagado, pagos, estado: pagado + C.n(f.derivado) >= f.monto - 0.005 ? 'regularizado' : 'pendiente', motivo_cambio: 'Pago de faltante: ' + U.bs(monto) + (nota ? ' · ' + nota : '') });
   };
 
+  // Solo para mostrar: un arqueo "Con faltante pendiente" cuyo faltante ya se saldó se ve como
+  // "Faltante pagado" (o "Faltante derivado" si se pasó entero a otro operador). El estado guardado no cambia.
+  srv.estadoVistaFaltante = (f) => (!f ? null : f.estado === 'regularizado' ? 'faltante_pagado' : f.estado === 'derivado' ? (C.n(f.pagado) > 0.005 ? 'faltante_pagado' : 'faltante_derivado') : null);
+  srv.marcarFaltantesSaldados = async (arqs) => {
+    const ids = arqs.filter((a) => a.estado === 'faltante_pendiente').map((a) => a.id);
+    for (let i = 0; i < ids.length; i += 150) {
+      const fs = await db().listar('faltantes', { en: { arqueo_id: ids.slice(i, i + 150) } });
+      fs.forEach((f) => { const a = arqs.find((x) => x.id === f.arqueo_id); const v = srv.estadoVistaFaltante(f); if (a && v) a._estadoVista = v; });
+    }
+    return arqs;
+  };
+  srv.estadoArqueo = (a) => a._estadoVista || a.estado;
+
   // Pago acumulado de un operador: reparte el monto pagando primero los faltantes más antiguos
   srv.ordenarParaPago = (lista) => lista.slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || S.ordenTurno(a.turno) - S.ordenTurno(b.turno) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
   srv.registrarPagoAcumulado = async (faltantes, monto, nota) => {
