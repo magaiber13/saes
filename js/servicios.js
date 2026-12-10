@@ -110,6 +110,27 @@
     return db().actualizar('faltantes', f.id, { pagado, pagos, estado: pagado + C.n(f.derivado) >= f.monto - 0.005 ? 'regularizado' : 'pendiente', motivo_cambio: 'Pago de faltante: ' + U.bs(monto) + (nota ? ' · ' + nota : '') });
   };
 
+  // Pago acumulado de un operador: reparte el monto pagando primero los faltantes más antiguos
+  srv.ordenarParaPago = (lista) => lista.slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || S.ordenTurno(a.turno) - S.ordenTurno(b.turno) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  srv.registrarPagoAcumulado = async (faltantes, monto, nota) => {
+    monto = C.r2(C.n(monto));
+    const pend = srv.ordenarParaPago(faltantes.filter((f) => f.estado === 'pendiente' && srv.saldoFaltante(f) > 0.005));
+    const total = C.r2(pend.reduce((s, f) => s + srv.saldoFaltante(f), 0));
+    if (!(monto > 0)) throw new Error('El monto debe ser mayor que cero.');
+    if (monto > total + 0.005) throw new Error('El monto supera el saldo total pendiente (' + U.bs(total) + ').');
+    const texto = 'Pago acumulado de ' + U.bs(monto) + (nota ? ' · ' + nota : '');
+    let resto = monto, pagados = 0, regularizados = 0;
+    for (const f of pend) {
+      if (resto < 0.005) break;
+      const parte = C.r2(Math.min(resto, srv.saldoFaltante(f)));
+      try { await srv.registrarPago(f, parte, texto); }
+      catch (e) { throw new Error(`Se registró ${U.bs(C.r2(monto - resto))} en ${pagados} faltante(s), pero falló el siguiente: ${e.message}`); }
+      resto = C.r2(resto - parte); pagados++;
+      if (parte >= srv.saldoFaltante(f) - 0.005) regularizados++;
+    }
+    return { monto, pagados, regularizados };
+  };
+
   srv.nuevoCodigo = async (tabla, prefijo) => {
     const anio = new Date().getFullYear();
     const filas = await db().listar(tabla);
