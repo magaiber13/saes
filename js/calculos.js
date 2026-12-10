@@ -407,9 +407,9 @@
 
   /* ===================== Depósito por metters (pedido de Magaiber, 2026-12-10) =====================
      El monto sale de los metters inicial y final de cada día (estén o no revisados los arqueos),
-     como P. Financiera: (litros − vales − consumo − calibración − muestras) × precio nacional, redondeado
-     hacia arriba a 0,10 Bs por día y producto; el diferencial (VTA. PREC. INT.) va aparte.
-     GLP: garrafas vendidas × precio del GLP. El POS se resta de la cuenta nacional (el del GLP, de gasolina).
+     (litros − vales − consumo − calibración − muestras) × precio nacional, sin redondeo, menos el POS de
+     ese producto y día = monto a depositar. Diferencial: litros a precio internacional del día × (precio
+     internacional − precio nacional), a su cuenta. GLP: garrafas vendidas × precio del GLP − su POS.
      precioDe(grupo_precio, fecha) → {nac, intl, ref}
      ajustes: { venta: {'AAAA-MM-DD|grupo': monto}, diferencial: {...}, cortes: {denom: cantidad} } */
   function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes) {
@@ -484,18 +484,14 @@
         t.diferencial = r2(t.diferencial + difExacto);
       });
       Object.values(porDia[dia]).forEach((t) => {
-        // Como P. Financiera: redondeo hacia arriba a 0,10 Bs por día y producto (el GLP va exacto)
-        t.nacional = t.glp ? r2(t.montoExacto) : redondearArriba10(t.montoExacto);
+        // Sin redondeo (Magaiber, 2026-12-10)
+        t.nacional = r2(t.montoExacto);
         t.redondeo = r2(t.nacional - t.montoExacto);
       });
     });
 
-    const posParaDeposito = (dia, g) => {
-      const t = porDia[dia] || {};
-      if (g === 'gasolina') return r2(n(t.gasolina && t.gasolina.pos) + n(t.glp && t.glp.pos));
-      if (g === 'glp') return 0;
-      return n(t[g] && t[g].pos);
-    };
+    // El POS se resta de cada producto en su día (el GLP con su propio POS)
+    const posParaDeposito = (dia, g) => n(((porDia[dia] || {})[g] || {}).pos);
     const usado = (o, k) => o[k] != null && o[k] !== '';
     const cuentasOut = (cuentas || []).map((cta) => {
       const filas = [];

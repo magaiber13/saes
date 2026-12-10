@@ -217,13 +217,14 @@
       ${(res.avisos || []).length ? `<div class="aviso amarillo"><b>Revise estos metters:</b> la lectura inicial y final del día no coincide con la suma de los turnos (falta un arqueo o una lectura no sigue a la anterior). Se usó la lectura inicial y final del día.<ul>${res.avisos.map((a) => `<li>${U.fecha(a.fecha)} · ${U.esc(a.producto)} ${U.esc(a.manguera)}: metters ${U.num(a.metters, 3)} L · suma de turnos ${U.num(a.turnos, 3)} L</li>`).join('')}</ul></div>` : ''}
       <h3>Venta por día y producto</h3>
       <div class="tabla-scroll">${U.tabla([
-        { t: 'Fecha', f: (x) => U.fecha(x.dia) }, { t: 'Producto', f: (x) => G(x.g) }, { t: 'Arqueos', num: 1, f: (x) => x.t.arqueos },
-        { t: 'Litros por metters', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros, 3)) },
-        { t: 'Salidas sin cobro', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros - x.t.neto, 3)) },
+        { t: 'Fecha', f: (x) => U.fecha(x.dia) }, { t: 'Producto', f: (x) => G(x.g) },
+        { t: 'Litros (metters)', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros, 3)) },
+        { t: 'Sin cobro', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros - x.t.neto, 3)) },
         { t: 'Vendido', num: 1, f: (x) => vol(x.t) }, { t: 'Precio', num: 1, f: (x) => U.bs(x.t.precioNac) },
         { t: 'Precio nacional', num: 1, f: (x) => U.bs(x.t.nacional) }, { t: 'Diferencial', num: 1, f: (x) => U.bs(x.t.diferencial) }, { t: 'POS', num: 1, f: (x) => U.bs(x.t.pos) },
-      ], filasDia, { pie: ['Total', '', res.arqueos, '', '', '', '', U.bs(res.totales.nacional), U.bs(res.totales.diferencial), U.bs(res.totales.pos)] })}</div>
-      <p class="ayuda">Salidas sin cobro: vales, consumo propio, calibración y muestras anotadas en los arqueos. El precio nacional se redondea hacia arriba a 0,10 Bs por día y producto, como en P. Financiera (el GLP va exacto). El POS del GLP se descuenta junto con la gasolina.</p>
+        { t: 'A depositar', num: 1, f: (x) => '<b>' + U.bs(Math.max(0, C.r2(x.t.nacional - x.t.pos))) + '</b>' },
+      ], filasDia, { pie: ['Total', '', '', '', '', '', U.bs(res.totales.nacional), U.bs(res.totales.diferencial), U.bs(res.totales.pos), U.bs(Math.max(0, C.r2(res.totales.nacional - res.totales.pos)))] })}</div>
+      <p class="ayuda">Salidas sin cobro: vales, consumo propio, calibración y muestras anotadas en los arqueos. Monto a depositar = precio nacional − POS de ese producto y día. Diferencial = litros vendidos a precio internacional × (precio internacional − precio nacional).</p>
       <h3>Cuentas bancarias</h3>
       <div class="cuentas">${res.cuentas.map((c) => `<div class="cuenta"><h4>${U.esc(c.nombre)} <small>N.º ${U.esc(c.numero)}</small></h4>
         ${U.tabla([{ t: 'N.º', f: (f) => f._n }, { t: 'Fecha', f: (f) => U.fecha(f.fecha) }, { t: 'Producto', f: (f) => G(f.grupo) }, { t: 'Monto', num: 1, f: (f) => U.bs(f.monto) + (f.ajustado ? ' <span class="etiqueta amarillo">ajustado</span>' : '') }], c.filas.map((f, i) => ({ ...f, _n: i + 1 })), { pie: ['', '', 'Total cuenta', U.bs(c.total)] })}</div>`).join('') || '<p class="ayuda">Ninguna cuenta configurada recibe estos productos (Configuración → Cuentas).</p>'}</div>
