@@ -103,12 +103,12 @@
     const p = yo();
     const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
     const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
-    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}</span></a>`;
+    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}${m.sub ? `<small class="sub">${U.esc(m.sub)}</small>` : ''}</span></a>`;
     // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel
     const hojaAct = ruta === 'consolidado' ? (S.query().hoja || 'arq') : null;
     const mesAct = ruta === 'consolidado' && S.query().mes ? '&mes=' + S.query().mes : '';
     const itemsDe = (m) => (m.g !== 'liquidos' ? m.items : [...m.items, ...(S.HOJAS_CONSOLIDADO || []).map((h) => ({
-      ruta: `consolidado?hoja=${h.id}${mesAct}`, hoja: h.id, t: h.t, roles: GEST, i: h.listo ? 'hoja' : 'lista', pend: !h.listo, act: hojaAct === h.id }))]);
+      ruta: `consolidado?hoja=${h.id}${mesAct}`, hoja: h.id, t: h.t, sub: h.n, roles: GEST, i: h.listo ? 'hoja' : 'lista', pend: !h.listo, act: hojaAct === h.id }))]);
     const menu = MENU.map((m) => {
       if (!m.g) return m.roles.includes(p.rol) ? enlace(m) : '';
       const hijos = itemsDe(m).filter((x) => x.roles.includes(p.rol));

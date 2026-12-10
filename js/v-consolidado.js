@@ -9,36 +9,36 @@
   // Hojas visibles del Consolidado, en el orden de las pestañas (sin las ocultas ni las de sustancias controladas).
   // listo: ya se ve en el sistema. paso: en qué paso del plan llega. color: color de la pestaña en el Excel.
   const HOJAS = [
-    { id: 'ro', t: 'RO Int.', color: 'FF0000', listo: true },
-    { id: 'ejemplo', t: 'ejemplo', color: 'FF0000', listo: true },
-    { id: 'arq', t: 'Arq. General D.', listo: true },
-    { id: 'analitico', t: 'ANALITICO', listo: true },
-    { id: 'arqcaja', t: 'ARQ. CAJA', listo: true },
-    { id: 'vta', t: 'VTA. PREC. INT.', color: 'FFFF00', listo: true },
-    { id: 'postpagos', t: 'POST PAGOS', listo: true },
-    { id: 'hoja1', t: 'Hoja1', paso: 5, d: 'El libro de ventas IVA descargado de Hydra, tal cual.' },
-    { id: 'fin-diesel', t: 'P. Financiera DO', color: '1F497D', listo: true },
-    { id: 'fin-gasolina', t: 'P. Financiera GE', color: 'FF0000', listo: true },
-    { id: 'fin-gnv', t: 'P. Financiera GNV', color: '92D050', listo: true },
-    { id: 'movdo', t: 'Mov.Diesel', color: '002060', paso: 3, d: 'Movimiento del diésel: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
-    { id: 'mddo', t: 'MD - DO', color: '4F81BD', paso: 3, d: 'Formato YPFB «Movimiento de Diésel»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
-    { id: 'movge', t: 'Mov. Gasolina', color: 'C00000', paso: 3, d: 'Movimiento de la gasolina: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
-    { id: 'mdge', t: 'MD - GE', color: 'FF0000', paso: 3, d: 'Formato YPFB «Movimiento de Gasolina»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
-    { id: 'movgnv', t: 'Mov.Gnv', color: '92D050', paso: 3, d: 'Movimiento del GNV (en BAR), sin recepciones.' },
-    { id: 'consolidado', t: 'CONSOLIDADO', color: '008000', listo: true },
-    { id: 'metters', t: 'METTERS DI-GE-GNV', color: 'FFFF00', listo: true },
-    { id: 'metter-diesel', t: 'METTER DI', color: '558ED5', listo: true },
-    { id: 'metter-gasolina', t: 'METTER GE', color: 'D99694', listo: true },
-    { id: 'metter-gnv', t: 'METTER GNV', color: '92D050', listo: true },
-    { id: 'syr', t: 'SALIDAS Y RETORNOS', listo: true },
-    { id: 'consumo', t: 'CONSUMO PROPIO (TODO)', color: '00B050', listo: true },
-    { id: 'anticipado', t: 'RESUMEN PAGO ANTICIPADO', listo: true },
-    { id: 'vales', t: 'VALES - PRE-PAGO', color: '00B050', listo: true },
-    { id: 'mpdo', t: 'MOV.PRODUCT. DIESEL', color: 'DCE6F2', paso: 3, d: 'Detalle del movimiento del diésel: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
-    { id: 'mpge', t: 'MOV.PRODUCT. GASOLINA', color: 'F2DCDB', paso: 3, d: 'Detalle del movimiento de la gasolina: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
-    { id: 'anhge', t: 'ANH GASOLINA', paso: 3, d: 'Reporte mensual para la ANH de la gasolina: saldos, recepciones, ventas y lecturas de totalizadores.' },
-    { id: 'anhdo', t: 'ANH DIESEL', paso: 3, d: 'Reporte mensual para la ANH del diésel: saldos, recepciones, ventas y lecturas de totalizadores.' },
-    { id: 'precios', t: 'PRECIOS', listo: true },
+    { id: 'ro', t: 'RO Int.', n: 'Recibo oficial de ventas internacionales', rango: true, color: 'FF0000', listo: true },
+    { id: 'ejemplo', t: 'ejemplo', n: 'Recibo oficial de ventas nacionales', rango: true, color: 'FF0000', listo: true },
+    { id: 'arq', t: 'Arq. General D.', n: 'Arqueo general diario', rango: true, listo: true },
+    { id: 'analitico', t: 'ANALITICO', n: 'Resumen acumulado del mes', rango: true, listo: true },
+    { id: 'arqcaja', t: 'ARQ. CAJA', n: 'Arqueo de caja diario', rango: true, listo: true },
+    { id: 'vta', t: 'VTA. PREC. INT.', n: 'Cuadro de venta a precio internacional', color: 'FFFF00', listo: true },
+    { id: 'postpagos', t: 'POST PAGOS', n: 'Despachos a crédito', listo: true },
+    { id: 'hoja1', t: 'Hoja1', n: 'Libro de ventas IVA', paso: 5, d: 'El libro de ventas IVA descargado de Hydra, tal cual.' },
+    { id: 'fin-diesel', t: 'P. Financiera DO', n: 'Planilla financiera de diésel oil', color: '1F497D', listo: true },
+    { id: 'fin-gasolina', t: 'P. Financiera GE', n: 'Planilla financiera de gasolina especial', color: 'FF0000', listo: true },
+    { id: 'fin-gnv', t: 'P. Financiera GNV', n: 'Planilla financiera de GNV', color: '92D050', listo: true },
+    { id: 'movdo', t: 'Mov.Diesel', n: 'Movimiento de diésel', color: '002060', paso: 3, d: 'Movimiento del diésel: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
+    { id: 'mddo', t: 'MD - DO', n: 'Formato YPFB movimiento de diésel', color: '4F81BD', paso: 3, d: 'Formato YPFB «Movimiento de Diésel»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
+    { id: 'movge', t: 'Mov. Gasolina', n: 'Movimiento de gasolina', color: 'C00000', paso: 3, d: 'Movimiento de la gasolina: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
+    { id: 'mdge', t: 'MD - GE', n: 'Formato YPFB movimiento de gasolina', color: 'FF0000', paso: 3, d: 'Formato YPFB «Movimiento de Gasolina»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
+    { id: 'movgnv', t: 'Mov.Gnv', n: 'Movimiento de GNV', color: '92D050', paso: 3, d: 'Movimiento del GNV (en BAR), sin recepciones.' },
+    { id: 'consolidado', t: 'CONSOLIDADO', n: 'Resumen de cada día del mes', color: '008000', listo: true },
+    { id: 'metters', t: 'METTERS DI-GE-GNV', n: 'Lecturas de medidores, todos los productos', color: 'FFFF00', listo: true },
+    { id: 'metter-diesel', t: 'METTER DI', n: 'Lecturas de medidores de diésel', color: '558ED5', listo: true },
+    { id: 'metter-gasolina', t: 'METTER GE', n: 'Lecturas de medidores de gasolina', color: 'D99694', listo: true },
+    { id: 'metter-gnv', t: 'METTER GNV', n: 'Lecturas de medidores de GNV', color: '92D050', listo: true },
+    { id: 'syr', t: 'SALIDAS Y RETORNOS', n: 'Salidas y retornos a tanque', listo: true },
+    { id: 'consumo', t: 'CONSUMO PROPIO (TODO)', n: 'Vales de consumo propio', color: '00B050', listo: true },
+    { id: 'anticipado', t: 'RESUMEN PAGO ANTICIPADO', n: 'Entregas y saldo del pago anticipado', listo: true },
+    { id: 'vales', t: 'VALES - PRE-PAGO', n: 'Vales de pre-pago de clientes', color: '00B050', listo: true },
+    { id: 'mpdo', t: 'MOV.PRODUCT. DIESEL', n: 'Detalle del movimiento de diésel', color: 'DCE6F2', paso: 3, d: 'Detalle del movimiento del diésel: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
+    { id: 'mpge', t: 'MOV.PRODUCT. GASOLINA', n: 'Detalle del movimiento de gasolina', color: 'F2DCDB', paso: 3, d: 'Detalle del movimiento de la gasolina: ingresos, egresos, variación, saldo final y ventas por máquina y manguera.' },
+    { id: 'anhge', t: 'ANH GASOLINA', n: 'Reporte mensual ANH de gasolina', paso: 3, d: 'Reporte mensual para la ANH de la gasolina: saldos, recepciones, ventas y lecturas de totalizadores.' },
+    { id: 'anhdo', t: 'ANH DIESEL', n: 'Reporte mensual ANH de diésel', paso: 3, d: 'Reporte mensual para la ANH del diésel: saldos, recepciones, ventas y lecturas de totalizadores.' },
+    { id: 'precios', t: 'PRECIOS', n: 'Precios por fecha', listo: true },
   ];
   S.HOJAS_CONSOLIDADO = HOJAS;
   const PASOS = { 2: 'el paso 2 (hojas que se calculan solas)', 3: 'el paso 3 (recepciones, tanques y varillaje)', 4: 'el paso 4 (vales, consumo propio, post pago y pago anticipado)', 5: 'el paso 5 (libro de ventas)' };
@@ -69,6 +69,11 @@
     try { vales = await S.db.listar('vales', { desde: { fecha: desde }, hasta: { fecha: hasta } }); } catch (e) { tablaVales = false; }
     const P = S.planilla; const X = S.xl; const c = X.c;
     const dias = U.diasEntre(desde, hasta);
+    // Rango de días para las hojas que en el Excel van una por día (recibos, arqueos, analítico)
+    const enMes = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(f || '') && f >= desde && f <= hasta ? f : null);
+    let rDesde = enMes(q.desde) || desde, rHasta = enMes(q.hasta) || hasta;
+    if (rHasta < rDesde) rHasta = rDesde;
+    const diasRango = () => dias.filter((f) => f >= rDesde && f <= rHasta);
     const prodPorId = Object.fromEntries(S.cat.productos.map((p) => [p.id, p]));
     const estNombre = (S.cat.estacion && S.cat.estacion.nombre) || '';
     const corto = P.nombreCorto(estNombre);
@@ -97,9 +102,9 @@
     const vacioMes = conCierre.length ? '' : `<div class="aviso azul">Todavía no hay cierres guardados en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan a medida que se guardan los días en <a href="#/cierres?mes=${mes}">Arqueo general diario</a>.</div>`;
 
     // ---------- Arq. General D.: un bloque por día, como las 31 hojas apiladas del Excel ----------
-    function hojaArq() {
+    function hojaArq(lista) {
       if (!conCierre.length) return { html: vacioMes };
-      const partes = dias.map((f) => {
+      const partes = (lista || dias).map((f) => {
         const d = dia[f];
         if (!d) return `<div class="dia-xl sin">${U.fecha(f)} · <span class="etiqueta gris">Sin cierre</span> <a href="#/cierre/${f}">Abrir el día</a></div>`;
         const est = d.cierre.estado === 'cerrado' ? '<span class="etiqueta verde">Cerrado</span>' : '<span class="etiqueta amarillo">Borrador</span>';
@@ -107,7 +112,7 @@
       });
       return {
         html: `<p class="ayuda">Un bloque por día, como en la hoja del Excel. Para corregir un día, usa «Abrir el día».</p>${partes.join('')}`,
-        despues: (raiz) => conCierre.forEach((f) => {
+        despues: (raiz) => conCierre.filter((f) => (lista || dias).includes(f)).forEach((f) => {
           const d = dia[f]; const caja = raiz.querySelector(`[data-dia="${f}"]`); if (!caja) return;
           const L = S.libroDia({ fecha: f, cierre: d.cierre, datos: U.copia(d.datos), arqueos: d.arqueos, facturado: d.facturado }, true);
           caja.innerHTML = L.hojas.arq; L.pintar(caja);
@@ -459,7 +464,7 @@
     }
 
     // ---------- ANALITICO: analítico de ventas acumulado hasta un día ----------
-    function hojaAnalitico(hasta) {
+    function hojaAnalitico(hasta, sinSel) {
       const COLS = 'ABCDEFGH'.split('');
       const ultimo = conCierre.length ? conCierre[conCierre.length - 1] : dias[0];
       const tope = hasta && dias.includes(hasta) ? hasta : ultimo;
@@ -510,7 +515,7 @@
       fila('TOTAL VOL.VT', resta(tot.vol, sal.co[0], sal.an[0], sal.po[0], sal.pr[0]), resta(tot.bs, sal.co[1], sal.an[1], sal.po[1], sal.pr[1]), ' b md', 'FFCC00');
       const opc = dias.map((f) => `<option value="${f}"${f === tope ? ' selected' : ''}>${U.fecha(f)}${dia[f] ? '' : ' (sin cierre)'}</option>`).join('');
       return {
-        html: vacioMes + `<label class="campo campo-dia"><span>Acumulado hasta el día</span><select id="anal-hasta">${opc}</select></label>
+        html: (sinSel ? '' : vacioMes + `<label class="campo campo-dia"><span>Acumulado hasta el día</span><select id="anal-hasta">${opc}</select></label>`) + `
           <table class="xl">${X.colgroup([14.43, 12.14, 14.43, 13.29, 14.43, 14.14, 14.43, 13.29])}<tbody>${h}</tbody></table>
           <p class="ayuda">En el Excel hay una página por día con el acumulado hasta ese día; aquí eliges el día arriba. C.PROPIO incluye las muestras de la ANH y PAG ANTICIP. los pre pagos con instructivo.</p>`,
         despues: (raiz) => { const s = raiz.querySelector('#anal-hasta'); if (s) s.onchange = () => { const r = hojaAnalitico(s.value); raiz.innerHTML = r.html; r.despues(raiz); }; },
@@ -518,7 +523,7 @@
     }
 
     // ---------- ARQ. CAJA: arqueo de caja de un día (billetes y monedas) y ventas acumuladas ----------
-    function hojaArqCaja(hasta) {
+    function hojaArqCaja(hasta, sinSel) {
       const COLS = 'ABCDEFGHIJKLMNOPQRST'.split('');
       const ultimo = conCierre.length ? conCierre[conCierre.length - 1] : dias[0];
       const tope = hasta && dias.includes(hasta) ? hasta : ultimo;
@@ -602,7 +607,7 @@
       R(13.5, { J: c('TOTAL DIFERENCIA', 'b c s9 md', { s: 2 }), L: c(U.num(difNac + difInt, 2), 'b d md') });
       const opc = dias.map((f) => `<option value="${f}"${f === tope ? ' selected' : ''}>${U.fecha(f)}${dia[f] ? '' : ' (sin cierre)'}</option>`).join('');
       return {
-        html: vacioMes + `<label class="campo campo-dia"><span>Arqueo del día</span><select id="caja-dia">${opc}</select></label>
+        html: (sinSel ? '' : vacioMes + `<label class="campo campo-dia"><span>Arqueo del día</span><select id="caja-dia">${opc}</select></label>`) + `
           <table class="xl">${X.colgroup([4.14, 13.86, 13.86, 13.86, 13.86, 5.71, 13.86, 13.86, 13.86, 13.86, 5.71, 13.86, 13.86, 13.86, 13.86, 5.71, 13.86, 13.86, 13.86, 13.86])}<tbody>${h}</tbody></table>
           <p class="ayuda">Los billetes y monedas son la suma de los arqueos de los operadores de ese día. Los arqueos no separan el efectivo de la venta a precio internacional, así que todo se cuenta en «Ventas nacionales». Abajo van las ventas del mes hasta el día elegido.</p>`,
         despues: (raiz) => { const s = raiz.querySelector('#caja-dia'); if (s) s.onchange = () => { const r = hojaArqCaja(s.value); raiz.innerHTML = r.html; r.despues(raiz); }; },
@@ -629,7 +634,7 @@
       if (resto) partes.push(menosDeMil(resto));
       return `${partes.join(' ') || 'CERO'} CON ${String(cen).padStart(2, '0')}/100 BOLIVIANOS`;
     };
-    function hojaRecibo(tipo, hasta) {
+    function hojaRecibo(tipo, hasta, sinSel) {
       const ultimo = conCierre.length ? conCierre[conCierre.length - 1] : dias[0];
       const f = hasta && dias.includes(hasta) ? hasta : ultimo;
       const d = dia[f];
@@ -666,7 +671,7 @@
       };
       const opc = dias.map((x) => `<option value="${x}"${x === f ? ' selected' : ''}>${U.fecha(x)}${dia[x] ? '' : ' (sin cierre)'}</option>`).join('');
       const fd = f.split('-');
-      const html = `<label class="campo campo-dia"><span>Recibo del día</span><select id="rec-dia">${opc}</select></label>
+      const html = (sinSel ? '' : `<label class="campo campo-dia"><span>Recibo del día</span><select id="rec-dia">${opc}</select></label>`) + `
         ${d ? '' : '<div class="aviso azul">Este día no tiene cierre guardado.</div>'}
         <div class="recibo">
           <div class="rec-cab"><div></div><div class="rec-tit">RECIBO OFICIAL</div><div class="rec-cod"><div class="rec-rg">RG-17-A- PG-2-GCIL/DCOM-1</div>
@@ -905,10 +910,16 @@
         <p><b>Esta hoja todavía no está en el sistema.</b> Llega en ${PASOS[hj.paso]}. Mientras tanto sigue usándola en tu Excel.</p></div>` };
     }
 
+    // Una página por cada día del rango elegido, como las páginas del Excel
+    function porDia(hacer) {
+      const lista = diasRango();
+      if (!lista.length) return { html: '<div class="aviso azul">Elige un rango de fechas dentro del mes.</div>' };
+      return { html: vacioMes + lista.map((f) => `<section class="pagina-dia"><div class="dia-xl">${U.fecha(f)}${dia[f] ? '' : ' · <span class="etiqueta gris">Sin cierre</span>'}</div>${hacer(f).html}</section>`).join('') };
+    }
     function armar(id) {
       const hj = HOJAS.find((x) => x.id === id);
       if (!hj.listo) return hojaPendiente(hj);
-      if (id === 'arq') return hojaArq();
+      if (id === 'arq') return hojaArq(diasRango());
       if (id.startsWith('fin-')) { const g = id.slice(4); return gruposMes.includes(g) || dias.some((f) => dia[f] && dia[f].calc.porGrupo[g]) ? hojaFin(g) : { html: `<div class="aviso azul">No hay ventas de ${U.esc(P.BLOQUE[g].financiera)} en este mes (el producto no está activo en el catálogo).</div>${hojaFin(g).html}` }; }
       if (id === 'syr') return hojaSyr();
       if (id === 'metters') return hojaMetters(P.ORDEN, false);
@@ -916,10 +927,10 @@
       if (id === 'vta') return hojaVta();
       if (id === 'precios') return hojaPrecios();
       if (id === 'consolidado') return hojaConsolidado();
-      if (id === 'analitico') return hojaAnalitico();
-      if (id === 'arqcaja') return hojaArqCaja();
-      if (id === 'ejemplo') return hojaRecibo('nac');
-      if (id === 'ro') return hojaRecibo('ro');
+      if (id === 'analitico') return porDia((f) => hojaAnalitico(f, true));
+      if (id === 'arqcaja') return porDia((f) => hojaArqCaja(f, true));
+      if (id === 'ejemplo') return porDia((f) => hojaRecibo('nac', f, true));
+      if (id === 'ro') return porDia((f) => hojaRecibo('ro', f, true));
       if (id === 'postpagos') return hojaPostPagos();
       if (id === 'anticipado') return hojaAnticipado();
       if (id === 'consumo' || id === 'vales') {
@@ -930,7 +941,7 @@
       return hojaPendiente(hj);
     }
 
-    const opciones = HOJAS.map((hj) => `<option value="${hj.id}"${hj.id === hojaId ? ' selected' : ''}>${U.esc(hj.t)}${hj.listo ? '' : ' (próximamente)'}</option>`).join('');
+    const opciones = HOJAS.map((hj) => `<option value="${hj.id}"${hj.id === hojaId ? ' selected' : ''}>${U.esc(hj.t)}${hj.n ? ' · ' + U.esc(hj.n) : ''}${hj.listo ? '' : ' (próximamente)'}</option>`).join('');
     const pestanas = HOJAS.map((hj) => `<button type="button" data-h="${hj.id}" class="${hj.id === hojaId ? 'activa' : ''}${hj.listo ? '' : ' pend'}"${hj.color ? ` style="--tab:#${hj.color}"` : ''}>${U.esc(hj.t)}</button>`).join('');
     cont.innerHTML = `
       <div class="titulo-pag"><h1>Consolidado de líquidos · ${U.esc(tituloMes)}</h1>
@@ -939,6 +950,8 @@
         <label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}" max="${mesDe(U.hoy())}"></label>
         <label class="campo campo-hoja"><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
         <button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>
+        <div class="campo-rango" id="rango"><label class="campo"><span>Desde</span><input type="date" id="r-desde" min="${desde}" max="${hasta}" value="${rDesde}"></label>
+          <label class="campo"><span>Hasta</span><input type="date" id="r-hasta" min="${desde}" max="${hasta}" value="${rHasta}"></label></div>
       </form>
       <p class="ayuda">${conCierre.length} de ${dias.length} días con cierre guardado. Las hojas marcadas «próximamente» llegan en los siguientes pasos.</p>
       <div class="libro-xl libro-mes">
@@ -952,11 +965,13 @@
       $('#sel-hoja').value = id;
       cont.querySelectorAll('.pestanas-xl button').forEach((b) => b.classList.toggle('activa', b.dataset.h === id));
       const act = cont.querySelector(`.pestanas-xl button[data-h="${id}"]`); const barra = act && act.parentElement; if (barra) barra.scrollLeft = Math.max(0, act.offsetLeft - barra.clientWidth / 2 + act.offsetWidth / 2);
+      const hj = HOJAS.find((h) => h.id === id) || {};
+      $('#rango').hidden = !hj.rango;
       const r = armar(id);
       const caja = $('#hoja');
       caja.innerHTML = r.html;
       if (r.despues) r.despues(caja);
-      history.replaceState(null, '', `#/consolidado?mes=${mes}&hoja=${id}`);
+      history.replaceState(null, '', `#/consolidado?mes=${mes}&hoja=${id}` + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
       // marca la hoja en el menú lateral y conserva el mes en sus enlaces
       document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
     };
@@ -967,6 +982,12 @@
     cont.querySelectorAll('.pestanas-xl button').forEach((b) => (b.onclick = () => mostrarHoja(b.dataset.h)));
     $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(`consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
     $('#f-libro').onsubmit = (e) => e.preventDefault();
+    const cambiarRango = () => {
+      const a = enMes($('#r-desde').value) || desde, b = enMes($('#r-hasta').value) || hasta;
+      rDesde = a; rHasta = b < a ? a : b; $('#r-hasta').value = rHasta;
+      mostrarHoja(hojaId);
+    };
+    $('#r-desde').onchange = cambiarRango; $('#r-hasta').onchange = cambiarRango;
     $('#exp').onclick = () => {
       const porFecha = {};
       arqs.filter((a) => a.estado !== 'borrador').forEach((a) => (porFecha[a.fecha] = porFecha[a.fecha] || []).push(a));

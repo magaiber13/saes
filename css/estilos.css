@@ -442,3 +442,12 @@ dialog.dialogo form { padding: 20px; }
 .mini-xl { width: auto; } .mini-xl td { padding: 2px 8px; min-width: 70px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; }
 .form-grid .campo.ancho { grid-column: 1 / -1; }
+
+/* Libro del mes: rango de fechas y una página por día */
+.campo-rango { display: flex; gap: 10px; flex-wrap: wrap; flex: 1 1 100%; }
+.campo-rango[hidden] { display: none; }
+.campo-rango .campo { flex: 1 1 160px; }
+.pagina-dia { margin-bottom: 22px; }
+.pagina-dia + .pagina-dia { border-top: 2px dashed #b9c6cf; padding-top: 14px; }
+@media print { .pagina-dia { break-after: page; border: 0 !important; } }
+.lateral small.sub { display: block; font-size: 11px; opacity: .75; font-style: normal; line-height: 1.25; margin-top: 1px; }
