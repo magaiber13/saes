@@ -133,4 +133,30 @@
 
   U.cargando = (cont, texto = 'Cargando…') => { cont.innerHTML = `<div class="cargando"><span class="giro"></span>${U.esc(texto)}</div>`; };
   U.errorEn = (cont, e) => { console.error(e); cont.innerHTML = `<div class="aviso rojo">No se pudo cargar: ${U.esc(e.message || e)}</div>`; };
+
+  // ---------- Campos numéricos: al entrar se selecciona todo ----------
+  // Así el operador escribe encima del 0 (o del valor anterior) sin tener que
+  // borrarlo, tanto al tocar el campo como al pasar con Enter / Siguiente.
+  const esNumerico = (el) => el && el.tagName === 'INPUT' && !el.readOnly && !el.disabled &&
+    (el.type === 'number' || el.hasAttribute('data-num') || /^(decimal|numeric)$/.test(el.getAttribute('inputmode') || ''));
+  const seleccionarTodo = (el) => {
+    try { el.setSelectionRange(0, String(el.value).length); } catch (_) { try { el.select(); } catch (__) { /* sin selección */ } }
+  };
+  let recienEnfocado = null;
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!esNumerico(el) || el.value === '') return;
+    recienEnfocado = el;
+    const inicial = el.value;
+    seleccionarTodo(el);
+    // Safari del iPhone coloca el cursor después del foco: se vuelve a seleccionar
+    // (solo si todavía no empezó a escribir)
+    setTimeout(() => { if (document.activeElement === el && el.value === inicial) seleccionarTodo(el); }, 0);
+    el.addEventListener('input', () => { if (recienEnfocado === el) recienEnfocado = null; }, { once: true });
+    setTimeout(() => { if (recienEnfocado === el) recienEnfocado = null; }, 600);
+  });
+  // El toque que dio el foco no debe quitar la selección
+  document.addEventListener('mouseup', (e) => {
+    if (recienEnfocado && e.target === recienEnfocado) { e.preventDefault(); seleccionarTodo(recienEnfocado); recienEnfocado = null; }
+  });
 })();
