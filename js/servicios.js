@@ -221,6 +221,50 @@
     return dep;
   };
 
+  // ---- Depósito por metters (desde 2026-12-10): todos los arqueos del rango, revisados o no ----
+  srv.precioDeposito = (grupoPrecio, fecha) => srv.precioEn(grupoPrecio, fecha);
+  const diasEntre = (desde, hasta) => { const out = []; for (let d = desde; d <= hasta; d = U.sumarDias(d, 1)) out.push(d); return out; };
+  srv.datosDepositoMetters = async (desde, hasta) => {
+    const [todos, deps] = await Promise.all([
+      db().listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc'], ['turno_orden', 'asc']] }),
+      db().listar('depositos', { eq: { estado: 'vigente' } }),
+    ]);
+    const usados = todos.filter((a) => a.estado !== 'borrador');
+    const ocupados = {}; // día → código del depósito por metters que ya lo cubre
+    deps.filter((d) => d.resumen && d.resumen.modo === 'metters' && d.desde <= hasta && d.hasta >= desde)
+      .forEach((d) => (d.resumen.dias || []).forEach((dia) => { if (dia >= desde && dia <= hasta) ocupados[dia] = d.codigo; }));
+    // Depósitos del sistema anterior (por arqueos revisados) que ya tienen arqueos de estos días
+    const viejos = {};
+    usados.filter((a) => a.deposito_id).forEach((a) => {
+      const d = deps.find((x) => x.id === a.deposito_id);
+      if (d) (viejos[d.codigo] = viejos[d.codigo] || new Set()).add(a.fecha);
+    });
+    return {
+      usados, borradores: todos.filter((a) => a.estado === 'borrador'),
+      sinRevisar: usados.filter((a) => ['enviado', 'en_revision'].includes(a.estado)).length,
+      ocupados, viejos: Object.entries(viejos).map(([codigo, s]) => ({ codigo, dias: [...s].sort() })),
+      diasSinArqueos: diasEntre(desde, hasta).filter((d) => !usados.some((a) => a.fecha === d)),
+    };
+  };
+
+  srv.crearDepositoMetters = async (desde, hasta, observacion, ajustes, motivoAjustes) => {
+    const info = await srv.datosDepositoMetters(desde, hasta);
+    if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
+    const ocup = Object.keys(info.ocupados);
+    if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
+    const resumen = C.depositoMetters(info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+    if (resumen.hayAjustes && !motivoAjustes) throw new Error('Indica el motivo de los ajustes manuales.');
+    resumen.motivoAjustes = resumen.hayAjustes ? motivoAjustes : null;
+    resumen.estacion = S.cat.estacion.nombre;
+    const codigo = await srv.nuevoCodigo('depositos', 'DEP');
+    return db().insertar('depositos', {
+      codigo, desde, hasta, arqueo_ids: info.usados.map((a) => a.id), resumen,
+      total_depositar: resumen.totalDepositar, efectivo: resumen.totalDenominaciones, faltantes: 0,
+      estado: 'vigente', observacion: observacion || null, creado_por_nombre: yo().nombre,
+      motivo_cambio: 'Depósito creado por metters' + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivoAjustes : ''),
+    });
+  };
+
   srv.anularDeposito = async (dep, motivo) => {
     const arqs = await db().listar('arqueos', { eq: { deposito_id: dep.id } });
     for (const a of arqs) {

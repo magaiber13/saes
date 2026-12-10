@@ -304,14 +304,20 @@
     ];
     if (gestor) {
       const porRevisar = arqs.filter((a) => ['enviado', 'en_revision'].includes(a.estado));
-      const sinDeposito = arqs.filter((a) => ['aprobado', 'faltante_pendiente'].includes(a.estado));
+      // Días con arqueos enviados que todavía no entran en ningún depósito vigente
+      const deps = await S.db.listar('depositos', { eq: { estado: 'vigente' } }).catch(() => []);
+      const cubiertos = new Set();
+      deps.forEach((d) => ((d.resumen && d.resumen.dias) || []).forEach((dia) => { if (d.resumen.modo === 'metters') cubiertos.add(dia); }));
+      const porDia = {};
+      arqs.filter((a) => a.estado !== 'borrador' && a.fecha < hoy).forEach((a) => (porDia[a.fecha] = porDia[a.fecha] || []).push(a));
+      const sinDeposito = Object.keys(porDia).filter((dia) => !cubiertos.has(dia) && porDia[dia].some((a) => !a.deposito_id));
       cont.innerHTML = `
         <h1>Hola, ${U.esc(p.nombre)}</h1>
         <div class="kpis">
           <a class="kpi azul" href="#/arqueos?estado=enviado"><span>Por revisar</span><b>${cuenta('enviado')}</b></a>
           <a class="kpi amarillo" href="#/arqueos?estado=en_revision"><span>En revisión</span><b>${cuenta('en_revision')}</b></a>
           <a class="kpi rojo" href="#/faltantes"><span>Faltantes pendientes</span><b>${falts.length}</b><small>${U.bs(montoFalt)}</small></a>
-          <a class="kpi verde" href="#/depositos"><span>Revisados sin depósito</span><b>${sinDeposito.length}</b></a>
+          <a class="kpi verde" href="#/depositos"><span>Días sin depósito</span><b>${sinDeposito.length}</b></a>
         </div>
         <section class="tarjeta"><h2>Arqueos para revisar</h2>${U.tabla(cols, porRevisar.map(fila), { vacio: 'No hay arqueos pendientes de revisión.' })}</section>
         <section class="tarjeta"><h2>Últimos arqueos</h2>${U.tabla(cols, arqs.slice(0, 10).map(fila), { vacio: 'Todavía no hay arqueos.' })}</section>`;
