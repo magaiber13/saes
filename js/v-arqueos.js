@@ -22,7 +22,23 @@
     let local = null;
     if (!arq) { try { local = JSON.parse(localStorage.getItem(borradorKey())); } catch (e) { local = null; } }
     const turnos = S.cat.estacion.turnos || ['Mañana', 'Tarde', 'Noche'];
-    const meta = arq ? { fecha: arq.fecha, turno: arq.turno, producto_id: arq.producto_id, reemplaza_a: arq.reemplaza_a || '' } : local ? local.meta : { fecha: U.hoy(), turno: turnos[0], producto_id: productos[0] && productos[0].id, reemplaza_a: '' };
+    // Copia sin enviar guardada en este equipo: ya no se recupera sola (traía fecha, turno y producto viejos).
+    // Se muestra y el operador decide si la continúa o empieza un arqueo nuevo.
+    if (local && !(local.meta && local.datos)) local = null;
+    if (local) {
+      const lm = local.meta;
+      const lp = S.srv.producto(lm.producto_id);
+      const r = await U.dialogo({
+        titulo: 'Arqueo sin terminar en este equipo',
+        html: `<p>Hay un arqueo que se empezó y <b>no se envió</b>:</p>
+          <p class="copia-datos"><b>${U.esc(U.fecha(lm.fecha))}</b> · Turno <b>${U.esc(lm.turno || '—')}</b> · <b>${U.esc(lp ? lp.nombre : '—')}</b></p>
+          <p class="ayuda">Se guardó el ${U.esc(U.fechaHora(local.guardado))}. Si no es tu turno de ahora, elige <b>Empezar uno nuevo</b>.</p>`,
+        botones: [{ texto: 'Empezar uno nuevo', valor: 'nuevo' }, { texto: 'Continuar ese arqueo', valor: 'seguir', clase: 'primario' }],
+      });
+      if (!r || r.valor !== 'seguir') { if (r) localStorage.removeItem(borradorKey()); local = null; }
+    }
+    // Arqueo nuevo: fecha de hoy; turno y producto vacíos para que el operador los elija siempre.
+    const meta = arq ? { fecha: arq.fecha, turno: arq.turno, producto_id: arq.producto_id, reemplaza_a: arq.reemplaza_a || '' } : local ? local.meta : { fecha: U.hoy(), turno: '', producto_id: '', reemplaza_a: '' };
     let inicioRegistro = (arq && arq.inicio_registro) || (local && local.inicio) || new Date().toISOString();
 
     cont.innerHTML = `
@@ -36,10 +52,11 @@
           <label class="campo"><span>Reemplazo de (opcional)</span><input id="f-reemplazo" value="${U.esc(meta.reemplaza_a || '')}" placeholder="Nombre del operador reemplazado"></label>
         </div>
         <div class="fila-campos">
-          <label class="campo"><span>Fecha del arqueo</span><input type="date" id="f-fecha" value="${U.esc(meta.fecha)}" max="${U.sumarDias(U.hoy(), 1)}"></label>
-          <label class="campo"><span>Turno</span><select id="f-turno">${turnos.map((t) => `<option ${t === meta.turno ? 'selected' : ''}>${U.esc(t)}</option>`).join('')}</select></label>
-          <label class="campo"><span>Producto / dispensador</span><select id="f-producto" ${arq ? 'disabled' : ''}>${productos.map((p) => `<option value="${p.id}" ${p.id === meta.producto_id ? 'selected' : ''}>${U.esc(p.nombre)}</option>`).join('')}</select></label>
+          <label class="campo"><span>Fecha del arqueo</span><input type="date" id="f-fecha" autocomplete="off" value="${U.esc(meta.fecha)}" max="${U.sumarDias(U.hoy(), 1)}"></label>
+          <label class="campo"><span>Turno</span><select id="f-turno" autocomplete="off">${meta.turno ? '' : '<option value="" selected>— Elige tu turno —</option>'}${turnos.map((t) => `<option ${t === meta.turno ? 'selected' : ''}>${U.esc(t)}</option>`).join('')}</select></label>
+          <label class="campo"><span>Producto / dispensador</span><select id="f-producto" autocomplete="off" ${arq ? 'disabled' : ''}>${meta.producto_id ? '' : '<option value="" selected>— Elige el producto —</option>'}${productos.map((p) => `<option value="${p.id}" ${p.id === meta.producto_id ? 'selected' : ''}>${U.esc(p.nombre)}</option>`).join('')}</select></label>
         </div>
+        <div id="aviso-fecha"></div>
         <div class="precio-vigente ayuda" id="precio-vigente"></div>
         <div id="aviso-cierre"></div>
         <div class="ayuda" id="borrador-local"></div>
@@ -70,7 +87,24 @@
     }
     const leerMeta = () => ({ fecha: $('#f-fecha').value, turno: $('#f-turno').value, producto_id: $('#f-producto').value, reemplaza_a: $('#f-reemplazo').value.trim() });
 
+    // Aviso si la fecha elegida no es la de hoy (puede ser correcto, p. ej. turno noche registrado de madrugada)
+    function revisarFecha() {
+      const f = $('#f-fecha').value; const hoy = U.hoy();
+      $('#aviso-fecha').innerHTML = f && f !== hoy ? `<div class="aviso amarillo aviso-fuerte">⚠️ La fecha del arqueo (<b>${U.esc(U.fecha(f))}</b>) <b>no es la de hoy</b> (${U.esc(U.fecha(hoy))}). Revisa que sea la correcta.</div>` : '';
+    }
+    // Resalta los datos del turno que faltan elegir
+    function marcarFaltantes() {
+      $('#f-turno').classList.toggle('falta-elegir', !$('#f-turno').value);
+      $('#f-producto').classList.toggle('falta-elegir', !$('#f-producto').value);
+    }
+
     async function cargarProducto(desdeCambio) {
+      marcarFaltantes();
+      if (!$('#f-producto').value) {
+        prod = null; form = null; $('#precio-vigente').innerHTML = ''; $('#aviso-cierre').innerHTML = '';
+        $('#form-producto').innerHTML = productos.length ? '<div class="aviso azul">Elige el <b>turno</b> y el <b>producto</b> para cargar las lecturas.</div>' : '<div class="aviso amarillo">No hay productos activos. El administrador debe activarlos en Configuración.</div>';
+        return;
+      }
       prod = S.srv.producto($('#f-producto').value);
       if (!prod) { $('#form-producto').innerHTML = '<div class="aviso amarillo">No hay productos activos. El administrador debe activarlos en Configuración.</div>'; return; }
       let datos = null;
@@ -98,6 +132,7 @@
       if (!form || arq) return;
       const m = leerMeta();
       const zona = $('#aviso-cierre');
+      if (!m.turno) { zona.innerHTML = '<div class="aviso azul">Elige el <b>turno</b> para traer las lecturas iniciales del turno anterior.</div>'; zona.dataset.fuerte = ''; return; }
       try {
         const c = await S.db.ultimoCierre(prod.id, m.fecha, S.ordenTurno(m.turno));
         const pend = (c && c.pendientes) || [];
@@ -129,23 +164,27 @@
     }
 
     $('#f-producto').onchange = async () => {
-      if (form && S.hayCambios && !(await U.confirmar('Cambiar de producto', 'Se perderán los datos escritos para el producto actual. ¿Continuar?', 'Cambiar'))) { $('#f-producto').value = prod.id; return; }
+      if (form && S.hayCambios && !(await U.confirmar('Cambiar de producto', 'Se perderán los datos escritos para el producto actual. ¿Continuar?', 'Cambiar'))) { $('#f-producto').value = prod ? prod.id : ''; return; }
       local = null; await cargarProducto(true); S.hayCambios = false;
     };
     ['#f-fecha', '#f-turno', '#f-reemplazo'].forEach((s) => $(s).addEventListener('change', () => { S.hayCambios = true; guardarLocal(); }));
     ['#f-fecha', '#f-turno'].forEach((s) => $(s).addEventListener('change', alCambiarTurno));
+    $('#f-fecha').addEventListener('change', revisarFecha);
+    $('#f-turno').addEventListener('change', marcarFaltantes);
 
     async function guardar(enviar) {
       const m = leerMeta();
-      const datos = form.leerDatos();
       $('#errores').hidden = true;
+      const faltan = [!m.fecha && 'la fecha', !m.turno && 'el turno', (!m.producto_id || !form) && 'el producto'].filter(Boolean);
+      if (faltan.length) { marcarFaltantes(); $('#errores').innerHTML = `<b>Falta elegir ${faltan.join(', ')}.</b>`; $('#errores').hidden = false; $('#paso-turno').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      const datos = form.leerDatos();
       if (enviar) {
         const r = form.calcular();
         const errores = C.validar(prod, datos, r, precios);
         if (errores.length) { $('#errores').innerHTML = '<b>No se puede enviar todavía:</b><ul>' + errores.map((x) => `<li>${U.esc(x)}</li>`).join('') + '</ul>'; $('#errores').hidden = false; $('#errores').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
         const res = r.resultado === 'cuadrado' ? 'El arqueo está cuadrado.' : r.resultado === 'tolerancia' ? `El arqueo está cuadrado, con una diferencia menor de ${U.bs(Math.abs(r.diferencia))} (dentro de la tolerancia).` : r.resultado === 'sobrante' ? `Hay un sobrante de ${U.bs(r.diferencia)}.` : `Hay un faltante de ${U.bs(-r.diferencia)}.`;
         const fuerte = !arq && $('#aviso-cierre').dataset.fuerte;
-        if (!(await U.confirmar('Enviar arqueo', `${U.esc(prod.nombre)} · ${U.fecha(m.fecha)} · ${U.esc(m.turno)}<br>Esperado ${U.bs(r.esperado)} · Recibido ${U.bs(r.recibido)}<br><b>${res}</b>${fuerte ? '<br><br><span class="dif menos">⚠️ El turno anterior todavía no envió su arqueo: tus lecturas iniciales pueden estar mal. El supervisor verá esta advertencia.</span>' : ''}`, fuerte ? 'Enviar de todos modos' : 'Enviar'))) return;
+        if (!(await U.confirmar('Enviar arqueo', `<span class="copia-datos">${U.esc(prod.nombre)} · ${U.fecha(m.fecha)} · Turno ${U.esc(m.turno)}</span><br>${m.fecha !== U.hoy() ? '<span class="dif menos">⚠️ La fecha no es la de hoy.</span><br>' : ''}Esperado ${U.bs(r.esperado)} · Recibido ${U.bs(r.recibido)}<br><b>${res}</b>${fuerte ? '<br><br><span class="dif menos">⚠️ El turno anterior todavía no envió su arqueo: tus lecturas iniciales pueden estar mal. El supervisor verá esta advertencia.</span>' : ''}`, fuerte ? 'Enviar de todos modos' : 'Enviar'))) return;
       }
       const btns = [$('#btn-borrador'), $('#btn-enviar')]; btns.forEach((b) => (b.disabled = true));
       try {
@@ -167,6 +206,7 @@
     cont.querySelectorAll('.pasos a, #flotante a').forEach((a) => (a.onclick = (e) => { e.preventDefault(); $(a.getAttribute('href')).scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
 
     await cargarProducto(false);
+    revisarFecha();
     if (local && !arq) $('#borrador-local').textContent = 'Se recuperó la copia del ' + U.fechaHora(local.guardado) + ' guardada en este equipo.';
     S.hayCambios = !!(local && !arq);
   };
