@@ -372,6 +372,15 @@
   /* Lee las filas del libro de ventas exportado de Hydra (Hoja1) y suma el importe por fecha y producto.
      Columnas: C fecha (dd/mm/aaaa), I importe total, Q tipo de producto (1 gasolina, 5 diésel, 6 GNV), S estado (V válida, A anulada) */
   const TIPO_PRODUCTO = { 1: 'gasolina', 5: 'diesel', 6: 'gnv' };
+  // Hydra trae el tipo de producto como código (1, 5, 6) o como texto («GASOLINA ESPECIAL», «DIESEL OIL», «GNV»…)
+  const grupoLibro = (v) => {
+    const t = String(v ?? '').trim().toUpperCase();
+    if (/^\d+(\.0+)?$/.test(t)) return TIPO_PRODUCTO[Math.trunc(Number(t))] || null;
+    if (/GASOLINA/.test(t)) return 'gasolina';
+    if (/DIESEL|DIÉSEL/.test(t)) return 'diesel';
+    if (/GNV|GAS NATURAL/.test(t)) return 'gnv';
+    return null;
+  };
   function resumirLibroVentas(filas) {
     const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0, pgat = 0;
     const fechaIso = (v) => {
@@ -381,7 +390,7 @@
     };
     (filas || []).forEach((f) => {
       const fecha = fechaIso(f[2]);
-      const grupo = TIPO_PRODUCTO[Math.trunc(n(f[16]))];
+      const grupo = grupoLibro(f[16]);
       if (!fecha || !grupo) { ignoradas++; return; }
       const k = fecha + '|' + grupo;
       const x = (res[k] = res[k] || { fecha, grupo, importe: 0, facturas: 0, anuladas: 0, pago_anticipado: 0, pgat: 0 });
