@@ -67,7 +67,7 @@
   const val = (v) => (v === null || v === undefined ? '' : U.esc(v));
   const denomTxt = (d) => (d % 1 ? d.toFixed(2) : String(d));
 
-  S.FormArqueo = function (cont, { prod, precios, datos, modo = 'operador', alCambiar }) {
+  S.FormArqueo = function (cont, { prod, precios, datos, modo = 'operador', operadorId, alCambiar }) {
     datos = U.copia(datos) || {};
     precios = { ...precios };
     const liquido = prod.tipo !== 'glp';
@@ -176,11 +176,29 @@
         </div>
         <div class="aviso rojo" data-r="aviso-faltante" hidden><b>Faltante:</b> escribe el motivo antes de enviar.</div>
         <label class="campo"><span>Observación del operador / motivo del faltante</span><textarea rows="2" data-k="justificacion" ${modo === 'revision' ? '' : ''}>${val(datos.justificacion)}</textarea></label>
+        <div class="bloque-derivar" data-r="bloque-derivar" hidden>
+          <label class="campo"><span>¿El faltante corresponde a otro operador?</span><select data-k="derivarA"><option value="">No, el faltante es mío</option>${datos.derivarA ? `<option value="${val(datos.derivarA)}" selected>${val(datos.derivarANombre || 'Operador elegido')}</option>` : ''}</select></label>
+          <div data-r="derivar-detalle" hidden>
+            <label class="campo"><span>Motivo de la derivación (obligatorio)</span><textarea rows="2" data-k="derivarMotivo" placeholder="Ej: la venta de la manguera 2 la cobró Juan">${val(datos.derivarMotivo)}</textarea></label>
+            <p class="ayuda">Cuando el supervisor registre el faltante, pasará directo a ese operador con este motivo. Él verá quién se lo derivó y por qué.</p>
+          </div>
+        </div>
         <div class="aviso amarillo" data-r="avisos-cierre" hidden></div>
       </section>`;
 
     const $ = (s) => cont.querySelector(s);
     const $$ = (s) => Array.from(cont.querySelectorAll(s));
+
+    // Operadores a los que se puede derivar el faltante (activos, menos el dueño del arqueo)
+    const dueño = operadorId || (S.db.perfil() || {}).id;
+    S.db.listar('perfiles', { orden: [['nombre', 'asc']] }).then((ps) => {
+      const sel = $('[data-k="derivarA"]'); if (!sel) return;
+      const actual = sel.value;
+      const ops = ps.filter((p) => p.activo && p.rol === 'operador' && p.id !== dueño);
+      sel.innerHTML = '<option value="">No, el faltante es mío</option>' + ops.map((p) => `<option value="${val(p.id)}">${val(p.nombre)}</option>`).join('')
+        + (actual && !ops.some((p) => p.id === actual) ? `<option value="${val(actual)}">${val(datos.derivarANombre || 'Operador elegido')}</option>` : '');
+      sel.value = actual;
+    }).catch(() => { /* sin lista: se deja solo "No" */ });
 
     function pintarPos() {
       $$('[data-posmodo]').forEach((b) => b.classList.toggle('activo', b.dataset.posmodo === modoPos));
@@ -211,6 +229,9 @@
       d.cortes = {};
       $$('[data-c]').forEach((el) => (d.cortes[el.dataset.c] = Math.max(0, Math.trunc(C.n(el.value)))));
       d.posDetalle = modoPos === 'suma' ? datos.posDetalle.slice() : [];
+      const sd = $('[data-k="derivarA"]');
+      d.derivarANombre = d.derivarA && sd && sd.selectedOptions[0] ? sd.selectedOptions[0].textContent : '';
+      if (!d.derivarA) { d.derivarA = ''; d.derivarMotivo = ''; d.derivarANombre = ''; }
       return d;
     }
     function leerPrecios() {
@@ -254,6 +275,8 @@
       set('diferencia', U.bs(Math.abs(r.diferencia)));
       $('[data-r="resultado-caja"]').className = 'resultado-arqueo ' + r.resultado;
       $('[data-r="aviso-faltante"]').hidden = !(r.resultado === 'faltante' && !String(d.justificacion || '').trim());
+      $('[data-r="bloque-derivar"]').hidden = r.resultado !== 'faltante';
+      $('[data-r="derivar-detalle"]').hidden = !(r.resultado === 'faltante' && d.derivarA);
       const avisos = C.compararConCierre(prod, d);
       const av = $('[data-r="avisos-cierre"]');
       av.hidden = !avisos.length;

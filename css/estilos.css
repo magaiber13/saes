@@ -366,6 +366,9 @@ dialog.dialogo form { padding: 20px; }
 
 .aviso-fuerte { border-width: 2px; font-size: 1.02rem; box-shadow: 0 0 0 3px rgba(220, 38, 38, .12); }
 .aviso-fuerte .acciones { margin-top: 8px; }
+/* Arqueo nuevo: turno y producto que faltan elegir; datos del turno resaltados */
+select.falta-elegir { border: 2px solid #f59e0b; background: #fffbeb; }
+.copia-datos { font-size: 1.05rem; }
 
 /* Arqueo general diario: lecturas de las 0:00 */
 .tabla-cierre input { min-width: 8.5em; width: 100%; }
