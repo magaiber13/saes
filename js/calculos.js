@@ -35,6 +35,8 @@
     aprobado: { t: 'Aprobado', c: 'verde' },
     faltante_pendiente: { t: 'Con faltante pendiente', c: 'rojo' },
     incluido_deposito: { t: 'Incluido en depósito', c: 'morado' },
+    faltante_pagado: { t: 'Faltante pagado', c: 'verde' },
+    faltante_derivado: { t: 'Faltante derivado', c: 'morado' },
     pendiente: { t: 'Pendiente', c: 'rojo' },
     regularizado: { t: 'Regularizado', c: 'verde' },
     derivado: { t: 'Derivado', c: 'morado' },

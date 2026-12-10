@@ -287,13 +287,14 @@
       S.db.listar('arqueos', { desde: { fecha: U.sumarDias(hoy, -30) }, orden: [['fecha', 'desc'], ['turno_orden', 'desc']] }),
       S.db.listar('faltantes', { eq: { estado: 'pendiente' } }),
     ]);
+    await S.srv.marcarFaltantesSaldados(arqs).catch(() => {});
     const cuenta = (e) => arqs.filter((a) => a.estado === e).length;
     const montoFalt = falts.reduce((s, f) => s + S.srv.saldoFaltante(f), 0);
     const fila = (a) => ({ ...a, _attr: `data-ir="arqueo/${a.id}" class="clic"` });
     const cols = [
       { t: 'Fecha', f: (a) => U.fecha(a.fecha) }, { t: 'Turno', k: 'turno' }, { t: 'Producto', f: (a) => U.esc(S.srv.nombreProducto(a.producto_id)) },
       ...(gestor ? [{ t: 'Operador', k: 'operador_nombre' }] : []),
-      { t: 'Resultado', f: (a) => U.difTxt(a.diferencia) }, { t: 'Estado', f: (a) => U.estado(a.estado) },
+      { t: 'Resultado', f: (a) => U.difTxt(a.diferencia) }, { t: 'Estado', f: (a) => U.estado(S.srv.estadoArqueo(a)) },
     ];
     if (gestor) {
       const porRevisar = arqs.filter((a) => ['enviado', 'en_revision'].includes(a.estado));

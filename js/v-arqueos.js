@@ -259,7 +259,7 @@
     const enRevision = gestor && a.estado === 'en_revision';
 
     cont.innerHTML = `
-      <div class="titulo-pag"><h1>${U.esc(prod.nombre)} · ${U.fecha(a.fecha)} · ${U.esc(a.turno)}</h1>${U.estado(a.estado)}</div>
+      <div class="titulo-pag"><h1>${U.esc(prod.nombre)} · ${U.fecha(a.fecha)} · ${U.esc(a.turno)}</h1>${U.estado((a.estado === 'faltante_pendiente' && S.srv.estadoVistaFaltante(faltante)) || a.estado)}</div>
       <section class="tarjeta">
         <dl class="datos col2">
           <dt>Operador</dt><dd>${U.esc(a.operador_nombre)}${a.reemplaza_a ? ` <small>(reemplazo de ${U.esc(a.reemplaza_a)})</small>` : ''}</dd>
@@ -419,12 +419,13 @@
     if (f.estado) filtro.eq.estado = f.estado;
     if (f.operador) filtro.eq.operador_id = f.operador;
     const filas = await S.db.listar('arqueos', filtro);
+    await S.srv.marcarFaltantesSaldados(filas).catch(() => {});
     const suma = (k) => filas.reduce((s, a) => s + C.n(a[k]), 0);
     const cols = [
       { t: 'Fecha', f: (a) => U.fecha(a.fecha) }, { t: 'Turno', k: 'turno' }, { t: 'Producto', f: (a) => U.esc(S.srv.nombreProducto(a.producto_id)) },
       ...(gestor ? [{ t: 'Operador', k: 'operador_nombre' }] : []),
       { t: 'Esperado', num: 1, f: (a) => U.bs(a.esperado) }, { t: 'Efectivo', num: 1, movil: false, f: (a) => U.bs(a.efectivo) }, { t: 'POS', num: 1, movil: false, f: (a) => U.bs(a.pos) },
-      { t: 'Resultado', f: (a) => U.difTxt(a.diferencia) }, { t: 'Estado', f: (a) => U.estado(a.estado) },
+      { t: 'Resultado', f: (a) => U.difTxt(a.diferencia) }, { t: 'Estado', f: (a) => U.estado(S.srv.estadoArqueo(a)) },
     ];
     const pie = ['Total ' + filas.length, '', '', ...(gestor ? [''] : []), U.bs(suma('esperado')), U.bs(suma('efectivo')), U.bs(suma('pos')), U.bs(suma('diferencia')), ''];
     U.$('#res', cont).innerHTML = `<div class="acciones derecha"><button id="exp">Exportar a Excel</button></div>` + U.tabla(cols, filas.map((a) => ({ ...a, _attr: `data-ir="arqueo/${a.id}" class="clic"` })), { vacio: 'No hay arqueos con esos filtros.', pie });
@@ -432,7 +433,7 @@
     U.$('#exp', cont).onclick = () => U.exportarExcel(`SAES_arqueos_${f.desde}_${f.hasta}.xlsx`, [{
       nombre: 'Arqueos',
       filas: [['Fecha', 'Turno', 'Producto', 'Operador', 'Reemplazo de', 'Volumen', 'Vales', 'Consumo propio', 'Venta nacional', 'Diferencial', 'Esperado', 'Efectivo', 'POS', 'Diferencia', 'Estado', 'Revisor', 'Observación operador', 'Observación supervisor'],
-        ...filas.map((a) => [a.fecha, a.turno, S.srv.nombreProducto(a.producto_id), a.operador_nombre, a.reemplaza_a || '', C.n(a.volumen), C.n((a.calculo || {}).vales), C.n((a.calculo || {}).consumo), C.r2(C.n(a.esperado) - C.n(a.diferencial)), C.n(a.diferencial), C.n(a.esperado), C.n(a.efectivo), C.n(a.pos), C.n(a.diferencia), S.ESTADOS[a.estado].t, a.revisor_nombre || '', a.justificacion || '', a.observacion_supervisor || ''])],
+        ...filas.map((a) => [a.fecha, a.turno, S.srv.nombreProducto(a.producto_id), a.operador_nombre, a.reemplaza_a || '', C.n(a.volumen), C.n((a.calculo || {}).vales), C.n((a.calculo || {}).consumo), C.r2(C.n(a.esperado) - C.n(a.diferencial)), C.n(a.diferencial), C.n(a.esperado), C.n(a.efectivo), C.n(a.pos), C.n(a.diferencia), S.ESTADOS[S.srv.estadoArqueo(a)].t, a.revisor_nombre || '', a.justificacion || '', a.observacion_supervisor || ''])],
     }]);
   };
 })();
