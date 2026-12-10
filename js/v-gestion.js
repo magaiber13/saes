@@ -16,12 +16,14 @@
     if (estado) filtro.eq = { estado };
     const [filas, llamadas, perfiles] = await Promise.all([S.db.listar('faltantes', filtro), S.db.listar('llamadas_atencion'), S.db.listar('perfiles', { orden: [['nombre', 'asc']] })]);
     const operadores = perfiles.filter((p) => p.activo && p.rol === 'operador');
+    // Derivación indicada por el operador en su arqueo: se muestra a su nombre (la aplicó el supervisor al registrar el faltante)
+    filas.forEach((f) => { const m = /^Indicado por (.+?) en su arqueo: ([\s\S]*)$/.exec(f.motivo_derivacion || ''); if (f.origen === 'derivacion' && m) { f.derivado_por_nombre = m[1]; f.motivo_derivacion = m[2] + ' (indicado en su arqueo)'; } });
     const llamadaDe = (f) => llamadas.find((l) => l.faltante_id === f.id);
     const saldo = (f) => S.srv.saldoFaltante(f);
     const puedeDerivar = (f) => f.estado === 'pendiente' && saldo(f) > 0.005 && (gestor || f.operador_id === yoId);
     const recibidas = filas.filter((f) => f.origen === 'derivacion' && f.operador_id === yoId && f.estado === 'pendiente');
     const porOp = {};
-    filas.forEach((f) => { const o = (porOp[f.operador_nombre] = porOp[f.operador_nombre] || { n: 0, monto: 0, saldo: 0 }); o.n++; o.monto += C.n(f.monto) - C.n(f.derivado); o.saldo += saldo(f); });
+    filas.forEach((f) => { const o = (porOp[f.operador_nombre] = porOp[f.operador_nombre] || { n: 0, monto: 0, saldo: 0, id: f.operador_id }); o.n++; o.monto += C.n(f.monto) - C.n(f.derivado); o.saldo += saldo(f); });
     const detalle = (f) => {
       let h = f.producto_id ? U.esc(NP(f.producto_id)) : '<i>Registrado en depósito</i>';
       if (f.nota) h += `<br><small>${U.esc(f.nota)}</small>`;
@@ -34,7 +36,7 @@
       <div class="titulo-pag"><h1>Historial de faltantes</h1></div>
       ${recibidas.length ? `<section class="tarjeta aviso-derivado"><h2>Te derivaron ${recibidas.length === 1 ? 'una deuda' : recibidas.length + ' deudas'}</h2>${recibidas.map((f) => `<p><b>${U.bs(saldo(f))}</b> · turno del ${U.fecha(f.fecha)}${f.turno ? ' (' + U.esc(f.turno) + ')' : ''}${f.producto_id ? ' · ' + U.esc(NP(f.producto_id)) : ''}<br>Derivada por <b>${U.esc(f.derivado_por_nombre || '—')}</b>${f.derivado_desde_nombre && f.derivado_desde_nombre !== f.derivado_por_nombre ? ` (era de ${U.esc(f.derivado_desde_nombre)})` : ''}. Motivo: “${U.esc(f.motivo_derivacion || '—')}”</p>`).join('')}<p class="ayuda">Si no te corresponde, habla con tu supervisor o derívala al operador que corresponde con el botón “Derivar”.</p></section>` : ''}
       <div class="segmentado">${[['pendiente', 'Pendientes'], ['regularizado', 'Regularizados'], ['derivado', 'Derivados'], ['', 'Todos']].map(([v, t]) => `<a class="${estado === v ? 'activo' : ''}" href="#/faltantes?estado=${v}">${t}</a>`).join('')}</div>
-      ${gestor ? `<section class="tarjeta"><h2>Resumen por operador</h2>${U.tabla([{ t: 'Operador', k: 'op' }, { t: 'Faltantes', num: 1, k: 'n' }, { t: 'Monto a su cargo', num: 1, f: (x) => U.bs(x.monto) }, { t: 'Saldo pendiente', num: 1, f: (x) => U.bs(x.saldo) }], Object.entries(porOp).map(([op, x]) => ({ op, ...x })).sort((a, b) => b.saldo - a.saldo), { vacio: 'Sin faltantes.' })}</section>` : ''}
+      ${gestor ? `<section class="tarjeta"><h2>Resumen por operador</h2>${U.tabla([{ t: 'Operador', k: 'op' }, { t: 'Faltantes', num: 1, k: 'n' }, { t: 'Monto a su cargo', num: 1, f: (x) => U.bs(x.monto) }, { t: 'Saldo pendiente', num: 1, f: (x) => U.bs(x.saldo) }, { t: '', f: (x) => (x.saldo > 0.005 ? `<button class="pequeño" data-acumulado="${U.esc(x.id)}">Pago acumulado</button>` : '') }], Object.entries(porOp).map(([op, x]) => ({ op, ...x })).sort((a, b) => b.saldo - a.saldo), { vacio: 'Sin faltantes.' })}</section>` : ''}
       <section class="tarjeta"><div class="acciones derecha"><button id="exp">Exportar a Excel</button></div>
       ${U.tabla([
         { t: 'Fecha', f: (f) => U.fecha(f.fecha) }, { t: 'Turno', f: (f) => U.esc(f.turno || '—') }, { t: 'Producto / detalle', f: detalle }, { t: 'Operador', k: 'operador_nombre' },
@@ -47,6 +49,22 @@
     cont.onclick = async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'exp') return U.exportarExcel('SAES_faltantes.xlsx', [{ nombre: 'Faltantes', filas: [['Fecha', 'Turno', 'Producto', 'Operador', 'Monto', 'Pagado', 'Derivado', 'Saldo', 'Estado', 'Llamada', 'Derivaciones'], ...filas.map((f) => [f.fecha, f.turno || '', f.producto_id ? NP(f.producto_id) : 'Registrado en depósito', f.operador_nombre, C.n(f.monto), C.n(f.pagado), C.n(f.derivado), saldo(f), S.ESTADOS[f.estado].t, (llamadaDe(f) || {}).codigo || '', textoDeriv(f)])] }]);
+      if (b.dataset.acumulado) {
+        const pend = S.srv.ordenarParaPago(await S.db.listar('faltantes', { eq: { operador_id: b.dataset.acumulado, estado: 'pendiente' } }));
+        if (!pend.length) return U.toast('Ese operador no tiene faltantes pendientes.', 'error');
+        const total = C.r2(pend.reduce((s, f) => s + saldo(f), 0));
+        const r = await U.dialogo({ titulo: 'Registrar pago acumulado', html: `<p><b>${U.esc(pend[0].operador_nombre)}</b> · ${pend.length} faltante${pend.length === 1 ? '' : 's'} pendiente${pend.length === 1 ? '' : 's'} · saldo total ${U.bs(total)}</p>
+          <label class="campo"><span>Monto entregado (Bs)</span><input type="text" name="monto" inputmode="decimal" autocomplete="off" value="${total.toFixed(2)}"></label>
+          <label class="campo"><span>Nota</span><input name="nota" placeholder="Ej: pago acumulado entregado al supervisor"></label>
+          <p class="ayuda">El monto se reparte pagando primero los faltantes más antiguos. Si alcanza para todos, quedan regularizados.</p>`, botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Registrar pago', valor: true, clase: 'primario' }] });
+        if (!r) return;
+        try {
+          const res = await S.srv.registrarPagoAcumulado(pend, String(r.datos.monto).replace(',', '.'), r.datos.nota);
+          U.toast(`Pago de ${U.bs(res.monto)} registrado en ${res.pagados} faltante${res.pagados === 1 ? '' : 's'}${res.regularizados ? ` (${res.regularizados} regularizado${res.regularizados === 1 ? '' : 's'})` : ''}.`);
+          S.mostrar();
+        } catch (err) { U.toast(err.message, 'error'); S.mostrar(); }
+        return;
+      }
       const f = filas.find((x) => x.id === (b.dataset.pago || b.dataset.llamada || b.dataset.derivar));
       if (!f) return;
       if (b.dataset.derivar) {
