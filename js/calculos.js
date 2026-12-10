@@ -284,7 +284,7 @@
                          L monto   = ROUND(total × precio, 2) − (salidas × precio)
                          M depósito = ROUNDUP(L, 1)  (una sola vez por día y producto)   S = M − L
      - VTA. PREC. INT.:  diferencial = litros internacional × (precio internacional − nacional) (+ referencial en diésel)
-     - Cuadre IVA:       facturado del día − M − diferencial = 0
+     - Cuadre IVA:       facturado del día − M − diferencial − pago anticipado facturado ese día = 0
      El día contable es la fecha de factura: las lecturas de las 0:00 las corrige el supervisor/administrador
      y el sistema avisa con el monto de la diferencia frente al libro de ventas. */
   // calibracion = pruebas manguera / calibración IBMETRO; verificacion = verificación ANH y empresas = empresas de servicio
@@ -327,6 +327,8 @@
       const diferencial = r2(difIntl + difRef);
       const pos = r2(arqs.reduce((s, a) => s + n(a.pos), 0));
       const fact = (e.facturado || {})[g];
+      // Pago anticipado cobrado (y facturado) ese día: el libro de ventas lo trae, pero no es venta de combustible del día
+      const pagoAnt = r2(Math.max(0, n((e.pagosAnticipados || {})[g])));
       const hayFact = fact !== undefined && fact !== null && fact !== '';
       porGrupo[g] = {
         grupo: g, precio: nac, total, salidas, totalSalidas, vendido,
@@ -337,7 +339,8 @@
         facturado: hayFact ? r2(n(fact)) : null,
         // Cuadre IVA como la columna U de P. Financiera: venta sin restar el post pago (el post pago sí se factura)
         ventaIva: r2(montoL + salidas.post_pago * nac),
-        difIva: hayFact ? r2(n(fact) - r2(montoL + salidas.post_pago * nac) - diferencial) : null,
+        pagoAnt,
+        difIva: hayFact ? r2(n(fact) - r2(montoL + salidas.post_pago * nac) - diferencial - pagoAnt) : null,
         manguerasInvalidas: ms.some((m) => m.invalida), manguerasIncompletas: ms.some((m) => !m.completa),
         salidasExcedidas: totalSalidas > total + 0.0005,
       };
@@ -358,7 +361,7 @@
       if (x.salidasExcedidas) errores.push(`${g}: las salidas sin cobro superan el volumen total.`);
       if (!(x.precio > 0)) errores.push(`${g}: no hay precio nacional para esta fecha.`);
       if (x.difIva === null) avisos.push(`${g}: falta importar el libro de ventas de este día; no se puede comparar con lo facturado.`);
-      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − venta ${x.ventaIva.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}). Revisa las lecturas de las 0:00 y las salidas.`);
+      else if (Math.abs(x.difIva) >= 0.01) avisos.push(`${g}: diferencia con el libro de ventas de ${x.difIva > 0 ? '+' : '−'}Bs ${Math.abs(x.difIva).toFixed(2).replace('.', ',')} (facturado ${x.facturado.toFixed(2)} − venta ${x.ventaIva.toFixed(2)} − diferencial ${x.diferencial.toFixed(2)}${x.pagoAnt ? ' − pago anticipado ' + x.pagoAnt.toFixed(2) : ''}). Revisa las lecturas de las 0:00, las salidas y si ese día hubo un pago anticipado facturado (se anota en la pestaña Cuadre IVA).`);
     });
     return { errores, avisos };
   }
@@ -373,8 +376,17 @@
   /* Lee las filas del libro de ventas exportado de Hydra (Hoja1) y suma el importe por fecha y producto.
      Columnas: C fecha (dd/mm/aaaa), I importe total, Q tipo de producto (1 gasolina, 5 diésel, 6 GNV), S estado (V válida, A anulada) */
   const TIPO_PRODUCTO = { 1: 'gasolina', 5: 'diesel', 6: 'gnv' };
+  // Hydra trae el tipo de producto como código (1, 5, 6) o como texto («GASOLINA ESPECIAL», «DIESEL OIL», «GNV»…)
+  const grupoLibro = (v) => {
+    const t = String(v ?? '').trim().toUpperCase();
+    if (/^\d+(\.0+)?$/.test(t)) return TIPO_PRODUCTO[Math.trunc(Number(t))] || null;
+    if (/GASOLINA/.test(t)) return 'gasolina';
+    if (/DIESEL|DIÉSEL/.test(t)) return 'diesel';
+    if (/GNV|GAS NATURAL/.test(t)) return 'gnv';
+    return null;
+  };
   function resumirLibroVentas(filas) {
-    const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0;
+    const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0, pgat = 0;
     const fechaIso = (v) => {
       if (v instanceof Date) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
       const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -382,17 +394,151 @@
     };
     (filas || []).forEach((f) => {
       const fecha = fechaIso(f[2]);
-      const grupo = TIPO_PRODUCTO[Math.trunc(n(f[16]))];
+      const grupo = grupoLibro(f[16]);
       if (!fecha || !grupo) { ignoradas++; return; }
       const k = fecha + '|' + grupo;
-      const x = (res[k] = res[k] || { fecha, grupo, importe: 0, facturas: 0, anuladas: 0 });
+      const x = (res[k] = res[k] || { fecha, grupo, importe: 0, facturas: 0, anuladas: 0, pago_anticipado: 0, pgat: 0 });
       if (String(f[18] || '').trim().toUpperCase() === 'A') { x.anuladas++; anuladas++; return; }
       x.importe = r2(x.importe + n(f[8])); x.facturas++; facturas++;
+      // Factura de pago anticipado: lleva «PGAT» y números en lugar de la placa
+      if (f.some((v) => typeof v === 'string' && /\bPGAT\s*-?\s*\d+/i.test(v))) { x.pago_anticipado = r2(x.pago_anticipado + n(f[8])); x.pgat++; pgat++; }
     });
-    return { dias: Object.values(res).sort((a, b) => (a.fecha + a.grupo).localeCompare(b.fecha + b.grupo)), facturas, anuladas, ignoradas };
+    return { dias: Object.values(res).sort((a, b) => (a.fecha + a.grupo).localeCompare(b.fecha + b.grupo)), facturas, anuladas, ignoradas, pgat };
   }
 
-  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+
+  /* ===================== Depósito por metters (pedido de Magaiber, 2026-12-10) =====================
+     El monto sale de los metters inicial y final de cada día (estén o no revisados los arqueos),
+     (litros − vales − consumo − calibración − muestras) × precio nacional, sin redondeo, menos el POS de
+     ese producto y día = monto a depositar. Diferencial: litros a precio internacional del día × (precio
+     internacional − precio nacional), a su cuenta. GLP: garrafas vendidas × precio del GLP − su POS.
+     precioDe(grupo_precio, fecha) → {nac, intl, ref}
+     ajustes: { venta: {'AAAA-MM-DD|grupo': monto}, diferencial: {...}, cortes: {denom: cantidad} } */
+  function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes) {
+    ajustes = ajustes || {};
+    const ajV = ajustes.venta || {}, ajD = ajustes.diferencial || {}, ajC = ajustes.cortes || {};
+    const prodPorId = Object.fromEntries(productos.map((p) => [p.id, p]));
+    const nuevo = () => ({ arqueos: 0, turnos: [], litros: 0, vales: 0, consumo: 0, calibracion: 0, muestras: 0, neto: 0, intl: 0, refLitros: 0,
+      garrafas: 0, precioNac: 0, montoExacto: 0, nacional: 0, redondeo: 0, diferencial: 0, pos: 0, glp: false });
+    const porDiaProd = {};
+    arqueos.forEach((a) => {
+      const p = prodPorId[a.producto_id];
+      if (!p) return;
+      const d = (porDiaProd[a.fecha] = porDiaProd[a.fecha] || {});
+      (d[p.id] = d[p.id] || []).push(a);
+    });
+    const dias = Object.keys(porDiaProd).sort();
+    const porDia = {}, avisos = [];
+    dias.forEach((dia) => {
+      Object.keys(porDiaProd[dia]).forEach((pid) => {
+        const p = prodPorId[pid];
+        const g = p.grupo_deposito || p.id;
+        const precio = precioDe(p.grupo_precio, dia) || {};
+        const nac = n(precio.nac);
+        const lista = porDiaProd[dia][pid].slice().sort((x, y) => n(x.turno_orden) - n(y.turno_orden));
+        const t = ((porDia[dia] = porDia[dia] || {})[g] = porDia[dia][g] || nuevo());
+        let difExacto = 0, montoProd = 0;
+        if (p.tipo === 'glp') {
+          t.glp = true;
+          lista.forEach((a) => {
+            const r = calcular(p, a.datos || {}, precio);
+            t.arqueos++; t.turnos.push(a.turno);
+            t.garrafas += n(r.glp && r.glp.vendidas);
+            t.pos = r2(t.pos + n(a.pos));
+            montoProd += n(r.glp && r.glp.vendidas) * nac;
+          });
+          t.precioNac = nac;
+        } else {
+          const mang = {};
+          let ded = 0, intl = 0, refL = 0;
+          lista.forEach((a) => {
+            const r = calcular(p, a.datos || {}, precio);
+            t.arqueos++; t.turnos.push(a.turno);
+            t.vales = r3(t.vales + r.vales); t.consumo = r3(t.consumo + r.consumo);
+            t.calibracion = r3(t.calibracion + r.calibracion); t.muestras = r3(t.muestras + r.muestras);
+            ded += r.vales + r.consumo + r.calibracion + r.muestras;
+            intl += r.intl; refL += r.refLitros;
+            t.pos = r2(t.pos + n(a.pos));
+            ((a.datos && a.datos.mangueras) || []).forEach((m) => {
+              const k = (m.disp || '') + '|' + (m.lado || '');
+              const h = (mang[k] = mang[k] || { disp: m.disp, lado: m.lado, ini: null, fin: null, suma: 0 });
+              if (!vacio(m.ini) && h.ini === null) h.ini = n(m.ini);
+              if (!vacio(m.fin)) h.fin = n(m.fin);
+              if (!vacio(m.ini) && !vacio(m.fin)) h.suma += Math.max(0, n(m.fin) - n(m.ini));
+            });
+          });
+          let litros = 0;
+          Object.values(mang).forEach((h) => {
+            const l = h.ini !== null && h.fin !== null ? Math.max(0, r3(h.fin - h.ini)) : 0;
+            litros += l;
+            if (Math.abs(l - r3(h.suma)) > 0.0005) avisos.push({ fecha: dia, producto: p.nombre || pid, manguera: `${h.disp || ''} ${h.lado || ''}`.trim(), metters: r3(l), turnos: r3(h.suma) });
+          });
+          litros = r3(litros);
+          const neto = r3(Math.max(0, litros - ded));
+          t.litros = r3(t.litros + litros); t.neto = r3(t.neto + neto);
+          t.intl = r3(t.intl + intl); t.refLitros = r3(t.refLitros + refL);
+          t.precioNac = nac;
+          montoProd = neto * nac;
+          difExacto = intl * (n(precio.intl == null ? nac : precio.intl) - nac);
+          if (p.referencial) difExacto += refL * (n(precio.ref == null ? nac : precio.ref) - nac);
+        }
+        t.montoExacto = r2(t.montoExacto + montoProd);
+        t.diferencial = r2(t.diferencial + difExacto);
+      });
+      Object.values(porDia[dia]).forEach((t) => {
+        // Sin redondeo (Magaiber, 2026-12-10)
+        t.nacional = r2(t.montoExacto);
+        t.redondeo = r2(t.nacional - t.montoExacto);
+      });
+    });
+
+    // El POS se resta de cada producto en su día (el GLP con su propio POS)
+    const posParaDeposito = (dia, g) => n(((porDia[dia] || {})[g] || {}).pos);
+    const usado = (o, k) => o[k] != null && o[k] !== '';
+    const cuentasOut = (cuentas || []).map((cta) => {
+      const filas = [];
+      dias.forEach((dia) => {
+        (cta.productos || []).forEach((g) => {
+          const t = porDia[dia][g];
+          if (!t) return;
+          const k = dia + '|' + g;
+          const venta = usado(ajV, k) ? n(ajV[k]) : t.nacional;
+          const dif = usado(ajD, k) ? n(ajD[k]) : t.diferencial;
+          const monto = cta.tipo === 'diferencial' ? dif : Math.max(0, r2(venta - posParaDeposito(dia, g)));
+          if (cta.tipo === 'diferencial' && Math.abs(monto) < 0.005) return;
+          filas.push({ fecha: dia, grupo: g, monto: r2(monto), ajustado: cta.tipo === 'diferencial' ? usado(ajD, k) : usado(ajV, k) });
+        });
+      });
+      return { clave: cta.clave, nombre: cta.nombre, numero: cta.numero, tipo: cta.tipo, filas, total: r2(filas.reduce((s, f) => s + f.monto, 0)) };
+    }).filter((c) => c.filas.length);
+
+    const porGrupo = {};
+    dias.forEach((dia) => Object.entries(porDia[dia]).forEach(([g, t]) => {
+      const x = (porGrupo[g] = porGrupo[g] || { arqueos: 0, litros: 0, neto: 0, garrafas: 0, nacional: 0, diferencial: 0, pos: 0, glp: t.glp });
+      x.arqueos += t.arqueos; x.litros = r3(x.litros + t.litros); x.neto = r3(x.neto + t.neto); x.garrafas += t.garrafas;
+      x.nacional = r2(x.nacional + t.nacional); x.diferencial = r2(x.diferencial + t.diferencial); x.pos = r2(x.pos + t.pos);
+    }));
+    const denominaciones = S.DENOMS.map((d) => {
+      const c = usado(ajC, d) ? Math.max(0, Math.trunc(n(ajC[d]))) : 0;
+      return { denom: d, cantidad: c, importe: r2(c * d) };
+    });
+    const totalDenoms = r2(denominaciones.reduce((s, d) => s + d.importe, 0));
+    const tot = (k) => r2(Object.values(porGrupo).reduce((s, x) => s + x[k], 0));
+    const totalDepositar = r2(cuentasOut.reduce((s, c) => s + c.total, 0));
+    return {
+      modo: 'metters',
+      arqueos: arqueos.length, dias, porDia, porGrupo, avisos,
+      cuentas: cuentasOut,
+      totales: { nacional: tot('nacional'), diferencial: tot('diferencial'), pos: tot('pos') },
+      totalDepositar,
+      denominaciones, totalDenominaciones: totalDenoms,
+      diferenciaDeposito: totalDenoms > 0 ? r2(totalDenoms - totalDepositar) : 0,
+      hayAjustes: Object.keys(ajV).some((k) => usado(ajV, k)) || Object.keys(ajD).some((k) => usado(ajD, k)),
+      ajustes,
+    };
+  }
+
+  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
     SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);

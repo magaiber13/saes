@@ -352,32 +352,33 @@
 
     // ---------- Cuadre IVA ----------
     const iv = Hoja('Arial');
-    iv.alto(0, 18); iv.celda(0, 0, 'CUADRE DE VENTAS IVA CONTRA PLANILLA FINANCIERA', 'b s12', { s: 1 + grupos.length * 4 });
+    iv.alto(0, 18); iv.celda(0, 0, 'CUADRE DE VENTAS IVA CONTRA PLANILLA FINANCIERA', 'b s12', { s: 1 + grupos.length * 5 });
     iv.alto(2, 45);
     iv.celda(1, 0, '', ''); iv.celda(2, 0, 'FECHA', 'b c m md', { bg: 'FFFFCC' });
     grupos.forEach((g, i) => {
-      const c0 = 1 + i * 4;
-      iv.celda(1, c0, P.BLOQUE[g].financiera, 'b c md', { bg: P.BLOQUE[g].salida, s: 4 });
-      ['FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'VENTA SIN RESTAR POST PAGO (Bs)', 'PRECIO INTERNACIONAL (Bs)', 'DIFERENCIA'].forEach((t, j) => iv.celda(2, c0 + j, t, 'b c m w md', { bg: 'FFFFCC' }));
+      const c0 = 1 + i * 5;
+      iv.celda(1, c0, P.BLOQUE[g].financiera, 'b c md', { bg: P.BLOQUE[g].salida, s: 5 });
+      ['FACTURADO SEGÚN LIBRO DE VENTAS (Bs)', 'VENTA SIN RESTAR POST PAGO (Bs)', 'PRECIO INTERNACIONAL (Bs)', 'PAGO ANTICIPADO FACTURADO (Bs)', 'DIFERENCIA'].forEach((t, j) => iv.celda(2, c0 + j, t, 'b c m w md', { bg: 'FFFFCC' }));
     });
     let fi = 3;
     cierres.forEach((cz) => {
       iv.celda(fi, 0, { fecha: cz.fecha }, 'c t', { nf: NFD });
       grupos.forEach((g, i) => {
-        const x = (cz.calculo.porGrupo || {})[g]; const rf = filaFin[cz.fecha + '|' + g]; const c0 = 1 + i * 4;
-        if (!x || !rf) { for (let j = 0; j < 4; j++) iv.celda(fi, c0 + j, '', 't'); return; }
+        const x = (cz.calculo.porGrupo || {})[g]; const rf = filaFin[cz.fecha + '|' + g]; const c0 = 1 + i * 5;
+        if (!x || !rf) { for (let j = 0; j < 5; j++) iv.celda(fi, c0 + j, '', 't'); return; }
         const nf = hojaRef(nombreFin(g));
         if (x.facturado != null) iv.celda(fi, c0, C.n(x.facturado), 't', { nf: NF2 }); else iv.celda(fi, c0, 'sin importar', 'c t');
         iv.celda(fi, c0 + 1, { f: `${nf}!U${rf}`, v: x.ventaIva }, 't', { nf: NF2 });
         iv.celda(fi, c0 + 2, { f: `${nf}!P${rf}`, v: x.diferencial }, 't', { nf: NF2 });
+        iv.celda(fi, c0 + 3, C.n(x.pagoAnt), 't', { nf: NF2 });
         if (x.facturado != null) {
           const ok = Math.abs(C.n(x.difIva)) < 0.01;
-          iv.celda(fi, c0 + 3, { f: `ROUND(${iv.dir(fi, c0)}-${iv.dir(fi, c0 + 1)}-${iv.dir(fi, c0 + 2)},2)`, v: x.difIva }, 'b t', { nf: NF2, bg: ok ? 'C6EFCE' : 'FFC7CE' });
-        } else iv.celda(fi, c0 + 3, '', 't');
+          iv.celda(fi, c0 + 4, { f: `ROUND(${iv.dir(fi, c0)}-${iv.dir(fi, c0 + 1)}-${iv.dir(fi, c0 + 2)}-${iv.dir(fi, c0 + 3)},2)`, v: x.difIva }, 'b t', { nf: NF2, bg: ok ? 'C6EFCE' : 'FFC7CE' });
+        } else iv.celda(fi, c0 + 4, '', 't');
       });
       fi++;
     });
-    XLSX.utils.book_append_sheet(wb, iv.cerrar([12, ...grupos.flatMap(() => [16, 16, 14, 13])]), 'Cuadre IVA');
+    XLSX.utils.book_append_sheet(wb, iv.cerrar([12, ...grupos.flatMap(() => [16, 16, 14, 14, 13])]), 'Cuadre IVA');
 
     XLSX.writeFile(wb, archivo, { cellStyles: true });
   };

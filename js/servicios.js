@@ -234,6 +234,50 @@
     return dep;
   };
 
+  // ---- Depósito por metters (desde 2026-12-10): todos los arqueos del rango, revisados o no ----
+  srv.precioDeposito = (grupoPrecio, fecha) => srv.precioEn(grupoPrecio, fecha);
+  const diasEntre = (desde, hasta) => { const out = []; for (let d = desde; d <= hasta; d = U.sumarDias(d, 1)) out.push(d); return out; };
+  srv.datosDepositoMetters = async (desde, hasta) => {
+    const [todos, deps] = await Promise.all([
+      db().listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc'], ['turno_orden', 'asc']] }),
+      db().listar('depositos', { eq: { estado: 'vigente' } }),
+    ]);
+    const usados = todos.filter((a) => a.estado !== 'borrador');
+    const ocupados = {}; // día → código del depósito por metters que ya lo cubre
+    deps.filter((d) => d.resumen && d.resumen.modo === 'metters' && d.desde <= hasta && d.hasta >= desde)
+      .forEach((d) => (d.resumen.dias || []).forEach((dia) => { if (dia >= desde && dia <= hasta) ocupados[dia] = d.codigo; }));
+    // Depósitos del sistema anterior (por arqueos revisados) que ya tienen arqueos de estos días
+    const viejos = {};
+    usados.filter((a) => a.deposito_id).forEach((a) => {
+      const d = deps.find((x) => x.id === a.deposito_id);
+      if (d) (viejos[d.codigo] = viejos[d.codigo] || new Set()).add(a.fecha);
+    });
+    return {
+      usados, borradores: todos.filter((a) => a.estado === 'borrador'),
+      sinRevisar: usados.filter((a) => ['enviado', 'en_revision'].includes(a.estado)).length,
+      ocupados, viejos: Object.entries(viejos).map(([codigo, s]) => ({ codigo, dias: [...s].sort() })),
+      diasSinArqueos: diasEntre(desde, hasta).filter((d) => !usados.some((a) => a.fecha === d)),
+    };
+  };
+
+  srv.crearDepositoMetters = async (desde, hasta, observacion, ajustes, motivoAjustes) => {
+    const info = await srv.datosDepositoMetters(desde, hasta);
+    if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
+    const ocup = Object.keys(info.ocupados);
+    if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
+    const resumen = C.depositoMetters(info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+    if (resumen.hayAjustes && !motivoAjustes) throw new Error('Indica el motivo de los ajustes manuales.');
+    resumen.motivoAjustes = resumen.hayAjustes ? motivoAjustes : null;
+    resumen.estacion = S.cat.estacion.nombre;
+    const codigo = await srv.nuevoCodigo('depositos', 'DEP');
+    return db().insertar('depositos', {
+      codigo, desde, hasta, arqueo_ids: info.usados.map((a) => a.id), resumen,
+      total_depositar: resumen.totalDepositar, efectivo: resumen.totalDenominaciones, faltantes: 0,
+      estado: 'vigente', observacion: observacion || null, creado_por_nombre: yo().nombre,
+      motivo_cambio: 'Depósito creado por metters' + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivoAjustes : ''),
+    });
+  };
+
   srv.anularDeposito = async (dep, motivo) => {
     const arqs = await db().listar('arqueos', { eq: { deposito_id: dep.id } });
     for (const a of arqs) {
@@ -281,7 +325,7 @@
     const pendientes = arqueosDia.filter((a) => ['borrador', 'enviado', 'en_revision'].includes(a.estado));
     const anterior = anteriores[0] || null;
     const facturado = {};
-    ventas.forEach((v) => (facturado[v.grupo] = C.n(v.importe)));
+    srv.llenarFacturado(facturado, ventas);
     const datos = cierre ? U.copia(cierre.datos) : srv.datosInicialesCierre(fecha, arqueos, anterior);
     // productos o mangueras nuevos desde que se guardó el cierre
     if (cierre) srv.datosInicialesCierre(fecha, arqueos, anterior).mangueras.forEach((m) => { if (!datos.mangueras.some((x) => x.producto_id === m.producto_id && x.disp === m.disp && x.lado === m.lado)) datos.mangueras.push(m); });
@@ -313,8 +357,16 @@
     return { mangueras, salidas, boletas: {} };
   };
 
+  // facturado: {grupo: importe del libro de ventas, pgat: {grupo: facturas de pago anticipado (PGAT)}}
+  srv.llenarFacturado = (facturado, ventas) => {
+    facturado.pgat = {};
+    ventas.forEach((v) => { facturado[v.grupo] = C.n(v.importe); if (C.n(v.pago_anticipado)) facturado.pgat[v.grupo] = C.n(v.pago_anticipado); });
+    return facturado;
+  };
+  // Pago anticipado facturado en el día: el detectado en el libro (PGAT), salvo que se haya corregido a mano en el cierre
+  srv.pagosAnticipadosDia = (datos, facturado) => ({ ...((facturado || {}).pgat || {}), ...((datos || {}).pagos_anticipados || {}) });
   srv.calcularCierre = (fecha, datos, arqueos, facturado) =>
-    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado });
+    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: srv.pagosAnticipadosDia(datos, facturado) });
 
   // Guarda el cierre (borrador o cerrado). cerrar: true cierra el día; estado 'borrador' con motivo lo reabre.
   srv.guardarCierre = async ({ fecha, cierre, datos, arqueos, facturado, observacion, estado, motivo }) => {
@@ -349,7 +401,7 @@
     return C.resumirLibroVentas(filas.slice(1));
   };
   srv.guardarLibroVentas = async (resumen, nombreArchivo) => {
-    const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
+    const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, pago_anticipado: d.pago_anticipado || 0, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
     return db().upsert('ventas_facturadas', filas, ['estacion_id', 'fecha', 'grupo']);
   };
 })();

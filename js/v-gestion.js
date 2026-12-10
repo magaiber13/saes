@@ -200,6 +200,38 @@
       </div>`;
   }
 
+  // Resumen de un depósito por metters (pantalla y detalle)
+  function htmlMetters(res) {
+    const G = (g) => S.GRUPOS_DEPOSITO[g] || g;
+    const vol = (t) => (t.glp ? U.entero(t.garrafas) + ' garrafas' : U.num(t.neto, 3));
+    const filasDia = [];
+    res.dias.forEach((dia) => Object.entries(res.porDia[dia]).forEach(([g, t]) => filasDia.push({ dia, g, t })));
+    return `
+      <div class="kpis">
+        <div class="kpi azul"><span>Venta a precio nacional</span><b>${U.bs(res.totales.nacional)}</b></div>
+        <div class="kpi azul"><span>Precio internacional (diferencial)</span><b>${U.bs(res.totales.diferencial)}</b></div>
+        <div class="kpi gris"><span>Cobros POS</span><b>${U.bs(res.totales.pos)}</b></div>
+        <div class="kpi verde"><span>Total a depositar</span><b>${U.bs(res.totalDepositar)}</b></div>
+      </div>
+      ${res.hayAjustes ? `<div class="aviso amarillo"><b>Depósito con ajustes manuales.</b>${res.motivoAjustes ? ' Motivo: ' + U.esc(res.motivoAjustes) : ''}</div>` : ''}
+      ${(res.avisos || []).length ? `<div class="aviso amarillo"><b>Revise estos metters:</b> la lectura inicial y final del día no coincide con la suma de los turnos (falta un arqueo o una lectura no sigue a la anterior). Se usó la lectura inicial y final del día.<ul>${res.avisos.map((a) => `<li>${U.fecha(a.fecha)} · ${U.esc(a.producto)} ${U.esc(a.manguera)}: metters ${U.num(a.metters, 3)} L · suma de turnos ${U.num(a.turnos, 3)} L</li>`).join('')}</ul></div>` : ''}
+      <h3>Venta por día y producto</h3>
+      <div class="tabla-scroll">${U.tabla([
+        { t: 'Fecha', f: (x) => U.fecha(x.dia) }, { t: 'Producto', f: (x) => G(x.g) },
+        { t: 'Litros (metters)', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros, 3)) },
+        { t: 'Sin cobro', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros - x.t.neto, 3)) },
+        { t: 'Vendido', num: 1, f: (x) => vol(x.t) }, { t: 'Precio', num: 1, f: (x) => U.bs(x.t.precioNac) },
+        { t: 'Precio nacional', num: 1, f: (x) => U.bs(x.t.nacional) }, { t: 'Diferencial', num: 1, f: (x) => U.bs(x.t.diferencial) }, { t: 'POS', num: 1, f: (x) => U.bs(x.t.pos) },
+        { t: 'A depositar', num: 1, f: (x) => '<b>' + U.bs(Math.max(0, C.r2(x.t.nacional - x.t.pos))) + '</b>' },
+      ], filasDia, { pie: ['Total', '', '', '', '', '', U.bs(res.totales.nacional), U.bs(res.totales.diferencial), U.bs(res.totales.pos), U.bs(Math.max(0, C.r2(res.totales.nacional - res.totales.pos)))] })}</div>
+      <p class="ayuda">Salidas sin cobro: vales, consumo propio, calibración y muestras anotadas en los arqueos. Monto a depositar = precio nacional − POS de ese producto y día. Diferencial = litros vendidos a precio internacional × (precio internacional − precio nacional).</p>
+      <h3>Cuentas bancarias</h3>
+      <div class="cuentas">${res.cuentas.map((c) => `<div class="cuenta"><h4>${U.esc(c.nombre)} <small>N.º ${U.esc(c.numero)}</small></h4>
+        ${U.tabla([{ t: 'N.º', f: (f) => f._n }, { t: 'Fecha', f: (f) => U.fecha(f.fecha) }, { t: 'Producto', f: (f) => G(f.grupo) }, { t: 'Monto', num: 1, f: (f) => U.bs(f.monto) + (f.ajustado ? ' <span class="etiqueta amarillo">ajustado</span>' : '') }], c.filas.map((f, i) => ({ ...f, _n: i + 1 })), { pie: ['', '', 'Total cuenta', U.bs(c.total)] })}</div>`).join('') || '<p class="ayuda">Ninguna cuenta configurada recibe estos productos (Configuración → Cuentas).</p>'}</div>
+      ${res.totalDenominaciones > 0 ? `<h3>Billetes que lleva al banco</h3>${U.tabla([{ t: 'Corte', f: (d) => 'Bs ' + (d.denom % 1 ? d.denom.toFixed(2) : d.denom) }, { t: 'Cantidad', num: 1, f: (d) => U.entero(d.cantidad) }, { t: 'Importe', num: 1, f: (d) => U.bs(d.importe) }], res.denominaciones.filter((d) => d.cantidad), { pie: ['Total', '', U.bs(res.totalDenominaciones)] })}
+        <p class="ayuda">Diferencia con el total a depositar: <b>${U.bs(res.diferenciaDeposito)}</b></p>` : ''}`;
+  }
+
   V.depositoNuevo = async (cont) => {
     const q = S.query();
     const desde = q.desde || U.sumarDias(U.hoy(), -1), hasta = q.hasta || desde;
@@ -208,92 +240,66 @@
         <label class="campo"><span>Desde</span><input type="date" name="desde" value="${desde}"></label>
         <label class="campo"><span>Hasta</span><input type="date" name="hasta" value="${hasta}"></label>
         <button class="primario">Calcular</button>
-        <p class="ayuda">Se consolidan los arqueos aprobados y los que tienen faltante pendiente, porque todos son ventas según las lecturas.</p>
+        <p class="ayuda">El monto sale de los metters inicial y final de cada día, con todos los arqueos enviados (revisados o no), por producto a precio nacional y a precio internacional. El GLP: garrafas vendidas × precio.</p>
       </form><div id="res"></div>`;
     U.$('#f-rango', cont).onsubmit = (e) => { e.preventDefault(); const d = U.leerFormulario(e.target); if (d.desde > d.hasta) { U.toast('La fecha inicial es posterior a la final.', 'error'); return; } S.ir(`deposito/nuevo?desde=${d.desde}&hasta=${d.hasta}`); };
     if (!q.desde) return;
-    const { incluibles, pendientes, yaDepositados } = await S.srv.arqueosParaDeposito(desde, hasta);
+    const info = await S.srv.datosDepositoMetters(desde, hasta);
     const zona = U.$('#res', cont);
-    const base = C.consolidar(incluibles, S.cat.productos, S.cat.estacion.cuentas);
     const ctas = S.cat.estacion.cuentas || [];
+    const calc = (aj) => C.depositoMetters(info.usados, S.cat.productos, ctas, S.srv.precioDeposito, aj);
+    const base = calc({});
     const enNacional = (g) => ctas.some((c) => c.tipo !== 'diferencial' && (c.productos || []).includes(g));
     const enDiferencial = (g) => ctas.some((c) => c.tipo === 'diferencial' && (c.productos || []).includes(g));
     const filasAj = [];
     base.dias.forEach((dia) => Object.entries(base.porDia[dia]).forEach(([g, t]) => { if (enNacional(g) || enDiferencial(g)) filasAj.push({ dia, g, t }); }));
+    const ocup = Object.keys(info.ocupados);
     zona.innerHTML = `
-      ${pendientes.length ? `<div class="aviso amarillo"><b>${pendientes.length} arqueo(s) del período aún no están revisados</b> y no se incluirán: ${pendientes.map((a) => `<a href="#/arqueo/${a.id}">${U.fecha(a.fecha)} ${U.esc(a.turno)} ${U.esc(NP(a.producto_id))}</a>`).join(', ')}.</div>` : ''}
-      ${yaDepositados.length ? `<div class="aviso azul">${yaDepositados.length} arqueo(s) del período ya están en otro depósito.</div>` : ''}
-      ${incluibles.length ? `
+      ${ocup.length ? `<div class="aviso rojo"><b>Estos días ya están en otro depósito:</b> ${ocup.map((d) => `${U.fecha(d)} (${U.esc(info.ocupados[d])})`).join(', ')}. Elija otro rango o anule ese depósito.</div>` : ''}
+      ${info.viejos.length ? `<div class="aviso amarillo">Hay arqueos de estos días en depósitos hechos con el sistema anterior: ${info.viejos.map((v) => `<b>${U.esc(v.codigo)}</b> (${v.dias.map(U.fecha).join(', ')})`).join(' · ')}. Si crea este depósito, esos días se depositarían dos veces.</div>` : ''}
+      ${info.borradores.length ? `<div class="aviso amarillo"><b>${info.borradores.length} arqueo(s) siguen en borrador</b> y no se cuentan: ${info.borradores.map((a) => `<a href="#/arqueo/${a.id}">${U.fecha(a.fecha)} ${U.esc(a.turno)} ${U.esc(NP(a.producto_id))} (${U.esc(a.operador_nombre)})</a>`).join(', ')}.</div>` : ''}
+      ${info.sinRevisar ? `<div class="aviso azul">${info.sinRevisar} arqueo(s) aún no están revisados; igual se cuentan.</div>` : ''}
+      ${info.diasSinArqueos.length && info.usados.length ? `<div class="aviso azul">Días sin arqueos en el rango: ${info.diasSinArqueos.map(U.fecha).join(', ')}.</div>` : ''}
+      ${info.usados.length ? `
+      <section class="tarjeta"><div id="cons"></div></section>
+      <details class="tarjeta" id="billetes">
+        <summary><b>Billetes que lleva al banco (opcional)</b> <span class="ayuda">— salen en la hoja para el banco</span></summary>
+        <div class="grilla-cortes">${base.denominaciones.map((d) => `<label class="corte-item"><span>Bs ${d.denom % 1 ? d.denom.toFixed(2) : d.denom}</span><input type="number" min="0" step="1" data-aj="cortes" data-k="${d.denom}" placeholder="0"></label>`).join('')}</div>
+      </details>
       <details class="tarjeta" id="ajustes">
-        <summary><b>Ajustes manuales (opcional)</b> <span class="ayuda">— como en el Supervisor V9: corrige la venta, el diferencial o los billetes que llevarás al banco</span></summary>
-        <p class="ayuda">Deja en blanco lo que no quieras cambiar. Si ajustas algo, al crear el depósito se pedirá el motivo y quedará en la auditoría.</p>
-        <div class="tabla-scroll"><table class="tabla"><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Venta calculada</th><th>Venta corregida</th><th class="num">Diferencial calculado</th><th>Diferencial corregido</th></tr></thead><tbody>
+        <summary><b>Ajustes manuales (opcional)</b> <span class="ayuda">— corrige el monto a precio nacional o el diferencial de un día</span></summary>
+        <p class="ayuda">Deje en blanco lo que no quiera cambiar. Si ajusta algo, al crear el depósito se pedirá el motivo y quedará en la auditoría.</p>
+        <div class="tabla-scroll"><table class="tabla"><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Precio nacional calculado</th><th>Corregido</th><th class="num">Diferencial calculado</th><th>Corregido</th></tr></thead><tbody>
         ${filasAj.map((f) => `<tr><td>${U.fecha(f.dia)}</td><td>${S.GRUPOS_DEPOSITO[f.g] || f.g}</td>
-          <td class="num">${U.bs(f.t.ventaNacional)}</td><td>${enNacional(f.g) ? `<input type="number" step="0.01" min="0" data-aj="venta" data-k="${f.dia}|${f.g}" placeholder="${f.t.ventaNacional.toFixed(2)}">` : '—'}</td>
+          <td class="num">${U.bs(f.t.nacional)}</td><td>${enNacional(f.g) ? `<input type="number" step="0.01" min="0" data-aj="venta" data-k="${f.dia}|${f.g}" placeholder="${f.t.nacional.toFixed(2)}">` : '—'}</td>
           <td class="num">${enDiferencial(f.g) ? U.bs(f.t.diferencial) : '—'}</td><td>${enDiferencial(f.g) ? `<input type="number" step="0.01" min="0" data-aj="diferencial" data-k="${f.dia}|${f.g}" placeholder="${f.t.diferencial.toFixed(2)}">` : '—'}</td></tr>`).join('')}
         </tbody></table></div>
-        <h3>Billetes y monedas que llevarás al banco</h3>
-        <div class="grilla-cortes">${base.denominaciones.map((d) => `<label class="corte-item"><span>Bs ${d.denom % 1 ? d.denom.toFixed(2) : d.denom}</span><input type="number" min="0" step="1" data-aj="cortes" data-k="${d.denom}" value="${d.cantidad}"><small>calculado: ${d.cantidad}</small></label>`).join('')}</div>
         <div class="acciones"><button type="button" id="aj-limpiar">Quitar ajustes</button></div>
       </details>
-      <section class="tarjeta"><div id="cons"></div></section>
-      <section class="tarjeta" id="sec-falt">
-        <h2>Faltantes por operador</h2>
-        <p class="ayuda">Ya vienen los faltantes de los arqueos del período. Puedes corregir un monto o quitarlo (se pedirá el motivo), y agregar faltantes a mano. Los que agregues a mano se guardan en el Historial de faltantes del operador.</p>
-        <div class="tabla-scroll"><table class="tabla"><thead><tr><th>Incluir</th><th>Operador</th><th>Detalle</th><th class="num">Calculado</th><th>Monto (Bs)</th><th></th></tr></thead><tbody id="falt-filas"></tbody></table></div>
-        <div class="acciones"><button type="button" id="falt-agregar">＋ Agregar faltante a mano</button></div>
-        <div id="falt-concilia"></div>
-      </section>
       <section class="tarjeta">
         <label class="campo"><span>Observación (opcional)</span><input id="obs"></label>
-        <div class="acciones"><button class="primario" id="crear">Crear depósito con ${incluibles.length} arqueos</button></div></section>` : '<div class="vacio">No hay arqueos revisados pendientes de depósito en ese período.</div>'}`;
-    if (!incluibles.length) return;
+        <div class="acciones"><button class="primario" id="crear" ${ocup.length ? 'disabled' : ''}>Crear depósito</button></div></section>` : '<div class="vacio">No hay arqueos enviados en ese período.</div>'}`;
+    if (!info.usados.length) return;
     const leerAjustes = () => {
       const aj = { venta: {}, diferencial: {}, cortes: {} };
       U.$$('[data-aj]', zona).forEach((el) => { if (el.value !== '') aj[el.dataset.aj][el.dataset.k] = el.value; });
       return aj;
     };
     let res = base;
-    // ---- faltantes por operador ----
-    const ops = (await S.db.listar('perfiles', { orden: [['nombre', 'asc']] })).filter((p) => p.activo && p.rol === 'operador');
-    const auto = incluibles.filter((a) => C.clasificar(a.diferencia) === 'faltante').map((a) => ({ origen: 'arqueo', arqueo_id: a.id, operador_id: a.operador_id, operador: a.operador_nombre, fecha: a.fecha, detalle: `${a.turno} · ${NP(a.producto_id)}`, calculado: C.r2(-C.n(a.diferencia)) }));
-    const tbody = U.$('#falt-filas', zona);
-    const filaAuto = (f, i) => `<tr data-falt="auto" data-i="${i}"><td><input type="checkbox" data-f="incluir" checked aria-label="Incluir"></td><td>${U.esc(f.operador)}</td><td>${U.fecha(f.fecha)} · ${U.esc(f.detalle)} <a href="#/arqueo/${f.arqueo_id}" target="_blank">ver</a></td><td class="num">${U.bs(f.calculado)}</td><td><input type="number" step="0.01" min="0" data-f="monto" value="${f.calculado.toFixed(2)}"></td><td></td></tr>`;
-    const filaManual = () => `<tr data-falt="manual"><td><span class="etiqueta azul">a mano</span></td>
-      <td><select data-f="operador"><option value="">Elegir operador…</option>${ops.map((o) => `<option value="${o.id}">${U.esc(o.nombre)}</option>`).join('')}</select></td>
-      <td><div class="fila-campos"><input type="date" data-f="fecha" value="${hasta}" aria-label="Fecha"><input data-f="nota" placeholder="Nota (opcional)"></div></td><td class="num">—</td>
-      <td><input type="number" step="0.01" min="0.01" data-f="monto" placeholder="0,00"></td><td><button type="button" class="pequeño" data-f="quitar">Quitar</button></td></tr>`;
-    tbody.innerHTML = auto.map(filaAuto).join('') || '<tr class="sin-auto"><td colspan="6" class="ayuda">No hay arqueos con faltante en este período.</td></tr>';
-    const leerFaltantes = () => U.$$('tr[data-falt]', tbody).map((tr) => {
-      const v = (k) => { const el = tr.querySelector(`[data-f="${k}"]`); return el ? (el.type === 'checkbox' ? el.checked : el.value) : null; };
-      if (tr.dataset.falt === 'auto') { const f = auto[Number(tr.dataset.i)]; return { ...f, monto: C.r2(C.n(v('monto'))), quitado: !v('incluir') }; }
-      const op = ops.find((o) => o.id === v('operador'));
-      return { origen: 'manual', operador_id: op ? op.id : null, operador: op ? op.nombre : '', fecha: v('fecha') || hasta, nota: v('nota').trim(), monto: C.r2(C.n(v('monto'))), quitado: false };
-    }).filter((f) => f.origen === 'arqueo' || f.operador_id || f.monto > 0);
-    const pintarConcilia = () => { U.$('#falt-concilia', zona).innerHTML = htmlConcilia(res, S.srv.conciliarFaltantes(res, leerFaltantes())); };
-    U.$('#falt-agregar', zona).onclick = () => { tbody.insertAdjacentHTML('beforeend', filaManual()); const s = tbody.lastElementChild.querySelector('select'); s.focus(); };
-    tbody.addEventListener('click', (e) => { if (e.target.dataset.f === 'quitar') { e.target.closest('tr').remove(); pintarConcilia(); } });
-    tbody.addEventListener('input', pintarConcilia);
-    tbody.addEventListener('change', (e) => { if (e.target.dataset.f === 'incluir') e.target.closest('tr').classList.toggle('excluida', !e.target.checked); pintarConcilia(); });
-    const pintar = () => { res = C.consolidar(incluibles, S.cat.productos, ctas, leerAjustes()); U.$('#cons', zona).innerHTML = htmlConsolidado(res, { sinFaltantes: true }); pintarConcilia(); };
+    const pintar = () => { res = calc(leerAjustes()); U.$('#cons', zona).innerHTML = htmlMetters(res); };
     zona.addEventListener('input', (e) => { if (e.target.dataset.aj) pintar(); });
-    U.$('#aj-limpiar', zona).onclick = () => { U.$$('[data-aj]', zona).forEach((el) => (el.value = el.dataset.aj === 'cortes' ? (base.denominaciones.find((d) => String(d.denom) === el.dataset.k) || {}).cantidad : '')); pintar(); };
+    U.$('#aj-limpiar', zona).onclick = () => { U.$$('[data-aj="venta"],[data-aj="diferencial"]', zona).forEach((el) => (el.value = '')); pintar(); };
     pintar();
     const b = U.$('#crear', zona);
     b.onclick = async () => {
       let motivo = '';
-      const falts = leerFaltantes();
-      const incompleta = falts.find((f) => f.origen === 'manual' && (!f.operador_id || !(f.monto > 0)));
-      if (incompleta) { U.toast('Completa el operador y el monto de cada faltante agregado a mano, o quita la fila.', 'error'); return; }
-      const conc = S.srv.conciliarFaltantes(res, falts);
-      if (res.hayAjustes || conc.cambiados) {
-        motivo = await U.pedirTexto('Motivo de los ajustes', 'Explica por qué corriges los valores calculados (queda en la auditoría)', { ayuda: 'Ej: venta según el reporte de la empresa; billete observado retirado del depósito.' });
+      if (res.hayAjustes) {
+        motivo = await U.pedirTexto('Motivo de los ajustes', 'Explique por qué corrige los valores calculados (queda en la auditoría)', { ayuda: 'Ej: lectura de metter corregida con el reporte de Hydra.' });
         if (!motivo) return;
       }
-      const nMan = falts.filter((f) => f.origen === 'manual').length;
-      if (!(await U.confirmar('Crear depósito', `Se incluirán ${incluibles.length} arqueos. Total a depositar ${U.bs(res.totalDepositar)}.${res.hayAjustes || conc.cambiados ? '<br><b>Con ajustes manuales.</b>' : ''}<br>Faltantes registrados ${U.bs(conc.total)} · ${conc.estado === 'cubre' ? 'cubren la diferencia' : conc.estado === 'falta' ? 'aún falta cubrir ' + U.bs(-conc.restante) : 'cubren de más por ' + U.bs(conc.restante)}.${nMan ? `<br>${nMan} faltante(s) agregado(s) a mano se guardarán en el Historial de faltantes.` : ''}`, 'Crear depósito'))) return;
+      if (!(await U.confirmar('Crear depósito', `Del ${U.fecha(desde)} al ${U.fecha(hasta)}, con ${info.usados.length} arqueos. Total a depositar ${U.bs(res.totalDepositar)}.${res.hayAjustes ? '<br><b>Con ajustes manuales.</b>' : ''}`, 'Crear depósito'))) return;
       b.disabled = true;
-      try { const dep = await S.srv.crearDeposito(desde, hasta, incluibles, U.$('#obs', zona).value.trim(), leerAjustes(), motivo, falts); U.toast('Depósito ' + dep.codigo + ' creado.'); S.ir('deposito/' + dep.id); }
+      try { const dep = await S.srv.crearDepositoMetters(desde, hasta, U.$('#obs', zona).value.trim(), leerAjustes(), motivo); U.toast('Depósito ' + dep.codigo + ' creado.'); S.ir('deposito/' + dep.id); }
       catch (e) { U.toast(e.message, 'error'); b.disabled = false; }
     };
   };
@@ -354,7 +360,7 @@
       <div class="hoja">
         <div class="cab"><h1>${U.esc(estacion)}</h1><div class="meta">${fecha}</div></div>
         <div class="sec"><h2>Corte de billetes</h2><table>${cortes || '<tr><td>Sin cortes registrados</td></tr>'}</table>
-          <div class="tot">TOTAL EFECTIVO: ${bs(res.totalDenominaciones)}</div><div class="dif">DIFERENCIA: ${bs(dif)}</div></div>
+          <div class="tot">TOTAL EFECTIVO: ${bs(res.totalDenominaciones)}</div>${res.modo === 'metters' && !(res.totalDenominaciones > 0) ? '' : `<div class="dif">DIFERENCIA: ${bs(dif)}</div>`}</div>
         ${falt.length ? `<div class="sec"><h3>Faltantes por operador</h3><table>${falt.map(([o, m]) => `<tr><td>${U.esc(o)}</td><td class="n">${bs(m)}</td></tr>`).join('')}</table></div>` : ''}
         <div class="sec"><h2>Depósitos a cuenta</h2>
           ${cuentas.map((c) => `<div class="cta"><div class="est">${U.esc(estacion)}</div><h3>${U.esc(c.nombre)}</h3><div class="num">${U.esc(c.numero)}</div>
@@ -377,12 +383,22 @@
       <section class="tarjeta hoja">
         <div class="solo-imprimir encabezado-impresion"><img src="img/logo.jpg" alt=""><div><b>${U.esc(res.estacion || S.cat.estacion.nombre)}</b><br>Hoja de depósito ${U.esc(d.codigo)}</div></div>
         <dl class="datos col2"><dt>Período</dt><dd>${U.fecha(d.desde)} al ${U.fecha(d.hasta)}</dd><dt>Creado</dt><dd>${U.fechaHora(d.created_at)} · ${U.esc(d.creado_por_nombre || '')}</dd>${d.observacion ? `<dt>Observación</dt><dd>${U.esc(d.observacion)}</dd>` : ''}</dl>
-        ${htmlConsolidado(res)}
+        ${res.modo === 'metters' ? htmlMetters(res) : htmlConsolidado(res)}
         <div class="firmas solo-imprimir"><div>Elaborado por<br>${U.esc(d.creado_por_nombre || '')}</div><div>Recibido por</div></div>
       </section>
       <div class="acciones no-imprimir"><button class="primario" id="hoja-banco">🏦 Imprimir hoja para el banco</button><button onclick="window.print()">Imprimir detalle completo</button><button id="exp">Exportar a Excel</button>${d.estado === 'vigente' ? '<button class="peligro" id="anular">Anular depósito</button>' : ''}</div>`;
     U.$('#hoja-banco', cont).onclick = () => imprimirHojaBanco(d);
     U.$('#exp', cont).onclick = () => {
+      if (res.modo === 'metters') {
+        const G = (g) => S.GRUPOS_DEPOSITO[g] || g;
+        U.exportarExcel(`SAES_${d.codigo}.xlsx`, [
+          { nombre: 'Resumen', filas: [['Depósito', d.codigo], ['Estación', res.estacion || ''], ['Desde', d.desde], ['Hasta', d.hasta], ['Cálculo', 'Por metters'], [], ['Venta a precio nacional', res.totales.nacional], ['Diferencial (precio internacional)', res.totales.diferencial], ['POS', res.totales.pos], ['Total a depositar', res.totalDepositar], ['Billetes para el banco', res.totalDenominaciones], ['Ajustes manuales', res.hayAjustes ? (res.motivoAjustes || 'Sí') : 'No']] },
+          { nombre: 'Por día', filas: [['Fecha', 'Producto', 'Arqueos', 'Litros por metters', 'Vendido (L o garrafas)', 'Precio', 'Precio nacional', 'Diferencial', 'POS'], ...res.dias.flatMap((dia) => Object.entries(res.porDia[dia]).map(([g, t]) => [dia, G(g), t.arqueos, t.glp ? '' : t.litros, t.glp ? t.garrafas : t.neto, t.precioNac, t.nacional, t.diferencial, t.pos]))] },
+          { nombre: 'Hoja banco', filas: [['Cuenta', 'Número', 'N.º', 'Fecha', 'Producto', 'Monto'], ...res.cuentas.flatMap((c) => [...c.filas.map((f, i) => [c.nombre, c.numero, i + 1, f.fecha, G(f.grupo), f.monto]), [c.nombre, c.numero, '', '', 'Total cuenta', c.total], []])] },
+          { nombre: 'Cortes', filas: [['Corte', 'Cantidad', 'Importe'], ...res.denominaciones.map((x) => [x.denom, x.cantidad, x.importe]), ['Total', '', res.totalDenominaciones]] },
+        ]);
+        return;
+      }
       const hojas = [
         { nombre: 'Resumen', filas: [['Depósito', d.codigo], ['Estación', res.estacion || ''], ['Desde', d.desde], ['Hasta', d.hasta], [], ['Total ventas (esperado)', res.totales.esperado], ['POS', res.totales.pos], ['Total a depositar', res.totalDepositar], ['Efectivo según arqueos', res.totales.efectivo], ['Efectivo para el banco', res.totalDenominaciones], ['Ajustes manuales', res.hayAjustes ? (res.motivoAjustes || 'Sí') : 'No'], ['Diferencia (faltantes/sobrantes)', res.diferenciaDeposito], ['Total faltantes', res.totalFaltantes]] },
         { nombre: 'Por producto', filas: [['Producto', 'Arqueos', 'Volumen', 'Venta nacional', 'Diferencial', 'Esperado', 'POS', 'Efectivo', 'Diferencia'], ...Object.entries(res.porGrupo).map(([g, t]) => [S.GRUPOS_DEPOSITO[g] || g, t.arqueos, t.volumen, t.ventaNacional, t.diferencial, t.esperado, t.pos, t.efectivo, t.diferencia])] },
@@ -396,7 +412,7 @@
     };
     const an = U.$('#anular', cont);
     if (an) an.onclick = async () => {
-      const m = await U.pedirTexto('Anular depósito', 'Motivo de la anulación', { ayuda: 'Los arqueos vuelven a estar disponibles para otro depósito. Los faltantes agregados a mano en este depósito se mantienen en el Historial de faltantes.' });
+      const m = await U.pedirTexto('Anular depósito', 'Motivo de la anulación', { ayuda: res.modo === 'metters' ? 'Esos días quedan libres para hacer otro depósito.' : 'Los arqueos vuelven a estar disponibles para otro depósito. Los faltantes agregados a mano en este depósito se mantienen en el Historial de faltantes.' });
       if (!m) return;
       try { await S.srv.anularDeposito(d, m); U.toast('Depósito anulado.'); S.mostrar(); } catch (e) { U.toast(e.message, 'error'); }
     };
@@ -526,7 +542,7 @@
   };
 
   // =============== Auditoría ===============
-  const TABLAS = { arqueos: 'Arqueos', faltantes: 'Faltantes', llamadas_atencion: 'Llamadas de atención', depositos: 'Depósitos', precios: 'Precios', precios_historial: 'Historial de precios', cierres_diarios: 'Arqueo general diario', ventas_facturadas: 'Libro de ventas', perfiles: 'Usuarios', productos: 'Productos', estacion: 'Estación', estaciones: 'Estaciones' };
+  const TABLAS = { arqueos: 'Arqueos', faltantes: 'Faltantes', llamadas_atencion: 'Llamadas de atención', depositos: 'Depósitos', precios: 'Precios', precios_historial: 'Historial de precios', cierres_diarios: 'Arqueo general diario', ventas_facturadas: 'Libro de ventas', vales: 'Vales', perfiles: 'Usuarios', productos: 'Productos', estacion: 'Estación', estaciones: 'Estaciones' };
   V.auditoria = async (cont) => {
     const q = S.query();
     const desde = q.desde || U.sumarDias(U.hoy(), -7), hasta = q.hasta || U.hoy();
@@ -561,6 +577,10 @@
           <label class="campo"><span>Productos</span><input data-c="productos" value="${U.esc((c.productos || []).join(', '))}" title="gasolina, diesel, glp, gnv"></label></div>`).join('')}</div>
         <p class="ayuda">Productos posibles: gasolina, diesel, glp, gnv.</p>
         <div class="acciones"><button class="primario">Guardar datos de la estación</button></div></form>
+      <section class="tarjeta" id="cfg-hojas"><h2>Hojas del Consolidado de líquidos</h2>
+        <p class="ayuda">Cambia el nombre, la descripción y el orden de las hojas del menú «Consolidado de líquidos», u oculta las que no se usen. Vale para todos los usuarios. Con ▲ y ▼ se mueve una hoja; «Volver al Excel» deja el orden y los nombres de las pestañas del archivo Consolidado.</p>
+        <div id="lista-hojas"></div>
+        <div class="acciones"><button type="button" id="hojas-excel">Volver al Excel</button><button type="button" class="primario" id="hojas-guardar">Guardar menú</button></div></section>
       <section class="tarjeta"><h2>Productos</h2><p class="ayuda">GNV está registrado pero desactivado hasta contar con la licencia de la ANH.</p>
         ${U.tabla([{ t: 'Producto', k: 'nombre' }, { t: 'Dispensadores', f: (p) => (p.dispensadores || []).map((d) => `${d.id} (${d.mangueras.join('/')})`).join(', ') || '—' }, { t: 'Activo', f: (p) => `<label class="check"><input type="checkbox" data-prod="${p.id}" ${p.activo ? 'checked' : ''}> ${p.activo ? 'Sí' : 'No'}</label>` }], productos)}</section>
       ${S.db.modo === 'local' ? `<section class="tarjeta"><h2>Modo demostración</h2><p>Los datos están solo en este navegador. Para usar el sistema en la estación, conecta Supabase siguiendo la guía <a href="LEEME.html" target="_blank">LEEME</a>.</p><button class="peligro" id="reiniciar">Reiniciar datos de demostración</button></section>` : ''}`;
@@ -581,6 +601,40 @@
       try { await S.db.actualizar('productos', e.target.dataset.prod, { activo, motivo_cambio: (activo ? 'Producto activado' : 'Producto desactivado') }); await S.srv.cargarCatalogos(); U.toast('Producto actualizado.'); S.mostrar(); }
       catch (err) { e.target.checked = !activo; U.toast(err.message, 'error'); }
     });
+    // ---- Hojas del Consolidado: orden, nombre, descripción y ocultas ----
+    let hojas = S.hojasMenu ? S.hojasMenu(true).map((h) => ({ id: h.id, t: h.t, n: h.n || '', oculta: h.oculta, tExcel: h.tExcel, nExcel: h.nExcel || '', listo: h.listo })) : [];
+    const pintarHojas = () => {
+      U.$('#lista-hojas', cont).innerHTML = `<table class="tabla tabla-hojas"><thead><tr><th>Orden</th><th>Nombre en el menú</th><th>Descripción</th><th>Mostrar</th></tr></thead><tbody>
+        ${hojas.map((h, i) => `<tr data-i="${i}"${h.oculta ? ' class="oculta"' : ''}>
+          <td class="orden"><button type="button" data-mov="-1" ${i ? '' : 'disabled'} title="Subir">▲</button><button type="button" data-mov="1" ${i < hojas.length - 1 ? '' : 'disabled'} title="Bajar">▼</button></td>
+          <td><input data-k="t" value="${U.esc(h.t)}" placeholder="${U.esc(h.tExcel)}" maxlength="60"><small class="ayuda">En el Excel: ${U.esc(h.tExcel)}${h.listo ? '' : ' · próximamente'}</small></td>
+          <td><input data-k="n" value="${U.esc(h.n)}" placeholder="${U.esc(h.nExcel)}" maxlength="80"></td>
+          <td><label class="check"><input type="checkbox" data-k="oculta" ${h.oculta ? '' : 'checked'}> Sí</label></td></tr>`).join('')}</tbody></table>`;
+    };
+    const leerHojas = () => U.$$('#lista-hojas tr[data-i]', cont).forEach((tr) => {
+      const h = hojas[Number(tr.dataset.i)];
+      h.t = tr.querySelector('[data-k=t]').value; h.n = tr.querySelector('[data-k=n]').value; h.oculta = !tr.querySelector('[data-k=oculta]').checked;
+    });
+    if (hojas.length) {
+      pintarHojas();
+      U.$('#lista-hojas', cont).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-mov]'); if (!b) return;
+        leerHojas();
+        const i = Number(b.closest('tr').dataset.i), j = i + Number(b.dataset.mov);
+        if (j < 0 || j >= hojas.length) return;
+        [hojas[i], hojas[j]] = [hojas[j], hojas[i]]; pintarHojas();
+      });
+      U.$('#hojas-excel', cont).onclick = () => { const base = S.HOJAS_CONSOLIDADO; hojas = base.map((h) => ({ id: h.id, t: h.t, n: h.n || '', oculta: false, tExcel: h.t, nExcel: h.n || '', listo: h.listo })); pintarHojas(); U.toast('Orden y nombres del Excel. Pulsa «Guardar menú» para aplicarlo.'); };
+      U.$('#hojas-guardar', cont).onclick = async () => {
+        leerHojas();
+        if (!hojas.some((h) => !h.oculta)) { U.toast('Deja al menos una hoja visible.', 'error'); return; }
+        const vacia = hojas.find((h) => !h.t.trim()); if (vacia) { U.toast(`Escribe un nombre para la hoja «${vacia.tExcel}».`, 'error'); return; }
+        const igualExcel = hojas.every((h, i) => h.id === S.HOJAS_CONSOLIDADO[i].id && h.t.trim() === h.tExcel && h.n.trim() === h.nExcel && !h.oculta);
+        const menu_hojas = igualExcel ? [] : hojas.map((h) => ({ id: h.id, t: h.t.trim(), n: h.n.trim(), oculta: !!h.oculta }));
+        try { await S.db.actualizar('estacion', 1, { menu_hojas, motivo_cambio: 'Hojas del Consolidado: orden y nombres' }); await S.srv.cargarCatalogos(); U.toast('Menú guardado.'); S.mostrar(); }
+        catch (err) { U.toast(/menu_hojas/.test(err.message) ? 'Falta ejecutar en Supabase el archivo supabase/migracion_2026-12-10_menu_hojas.sql' : err.message, 'error'); }
+      };
+    }
     const rd = U.$('#reiniciar', cont);
     if (rd) rd.onclick = async () => { if (await U.confirmar('Reiniciar demostración', 'Se borrarán todos los datos de prueba de este navegador.', 'Reiniciar', 'peligro')) { await S.db.reiniciarDemo(); location.hash = '#/ingresar'; location.reload(); } };
   };

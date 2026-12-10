@@ -127,6 +127,7 @@
     }
     if (!db.cierres_diarios) { db.cierres_diarios = []; cambio = true; }
     if (!db.ventas_facturadas) { db.ventas_facturadas = []; cambio = true; }
+    if (!db.vales) { db.vales = []; cambio = true; }
     return cambio;
   };
 })();

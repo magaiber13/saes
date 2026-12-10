@@ -15,7 +15,8 @@
       { ruta: 'llamadas', t: 'Llamadas de atención', roles: TODOS, i: 'sobre' },
     ] },
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
-      { ruta: 'cierres', t: 'Arqueo general diario', roles: GEST, i: 'tabla' },
+      { ruta: 'cierres', t: 'Arqueo general diario (cargar el día)', roles: GEST, i: 'tabla' },
+      // + una opción por cada pestaña del Consolidado (S.HOJAS_CONSOLIDADO, en v-consolidado.js)
     ] },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
       { ruta: 'depositos', t: 'Depósitos', roles: GEST, i: 'banco' },
@@ -61,6 +62,7 @@
     { re: /^deposito\/nuevo$/, v: 'depositoNuevo', roles: ['supervisor', 'administrador'] },
     { re: /^deposito\/(.+)$/, v: 'deposito', roles: ['supervisor', 'administrador'] },
     { re: /^cierres$/, v: 'cierres', roles: ['supervisor', 'administrador'] },
+    { re: /^consolidado$/, v: 'consolidado', roles: ['supervisor', 'administrador'] },
     { re: /^cierre\/(.+)$/, v: 'cierre', roles: ['supervisor', 'administrador'] },
     { re: /^reportes$/, v: 'reportes', roles: ['supervisor', 'administrador'] },
     { re: /^precios$/, v: 'precios', roles: ['supervisor', 'administrador'] },
@@ -99,12 +101,17 @@
 
   function pintarMarco(ruta) {
     const p = yo();
-    const activo = (m) => ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
+    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
     const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
-    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}">${ico(m.i)}<span>${U.esc(m.t)}</span></a>`;
+    const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}${m.sub ? `<small class="sub">${U.esc(m.sub)}</small>` : ''}</span></a>`;
+    // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel
+    const hojaAct = ruta === 'consolidado' ? (S.query().hoja || 'arq') : null;
+    const mesAct = ruta === 'consolidado' && S.query().mes ? '&mes=' + S.query().mes : '';
+    const itemsDe = (m) => (m.g !== 'liquidos' ? m.items : [...m.items, ...(S.hojasMenu ? S.hojasMenu() : S.HOJAS_CONSOLIDADO || []).map((h) => ({
+      ruta: `consolidado?hoja=${h.id}${mesAct}`, hoja: h.id, t: h.t, sub: h.n, roles: GEST, i: h.listo ? 'hoja' : 'lista', pend: !h.listo, act: hojaAct === h.id }))]);
     const menu = MENU.map((m) => {
       if (!m.g) return m.roles.includes(p.rol) ? enlace(m) : '';
-      const hijos = m.items.filter((x) => x.roles.includes(p.rol));
+      const hijos = itemsDe(m).filter((x) => x.roles.includes(p.rol));
       if (!hijos.length) return '';
       const tieneActivo = hijos.some(activo);
       const abierto = tieneActivo || abiertos[m.g];
@@ -298,14 +305,20 @@
     ];
     if (gestor) {
       const porRevisar = arqs.filter((a) => ['enviado', 'en_revision'].includes(a.estado));
-      const sinDeposito = arqs.filter((a) => ['aprobado', 'faltante_pendiente'].includes(a.estado));
+      // Días con arqueos enviados que todavía no entran en ningún depósito vigente
+      const deps = await S.db.listar('depositos', { eq: { estado: 'vigente' } }).catch(() => []);
+      const cubiertos = new Set();
+      deps.forEach((d) => ((d.resumen && d.resumen.dias) || []).forEach((dia) => { if (d.resumen.modo === 'metters') cubiertos.add(dia); }));
+      const porDia = {};
+      arqs.filter((a) => a.estado !== 'borrador' && a.fecha < hoy).forEach((a) => (porDia[a.fecha] = porDia[a.fecha] || []).push(a));
+      const sinDeposito = Object.keys(porDia).filter((dia) => !cubiertos.has(dia) && porDia[dia].some((a) => !a.deposito_id));
       cont.innerHTML = `
         <h1>Hola, ${U.esc(p.nombre)}</h1>
         <div class="kpis">
           <a class="kpi azul" href="#/arqueos?estado=enviado"><span>Por revisar</span><b>${cuenta('enviado')}</b></a>
           <a class="kpi amarillo" href="#/arqueos?estado=en_revision"><span>En revisión</span><b>${cuenta('en_revision')}</b></a>
           <a class="kpi rojo" href="#/faltantes"><span>Faltantes pendientes</span><b>${falts.length}</b><small>${U.bs(montoFalt)}</small></a>
-          <a class="kpi verde" href="#/depositos"><span>Revisados sin depósito</span><b>${sinDeposito.length}</b></a>
+          <a class="kpi verde" href="#/depositos"><span>Días sin depósito</span><b>${sinDeposito.length}</b></a>
         </div>
         <section class="tarjeta"><h2>Arqueos para revisar</h2>${U.tabla(cols, porRevisar.map(fila), { vacio: 'No hay arqueos pendientes de revisión.' })}</section>
         <section class="tarjeta"><h2>Últimos arqueos</h2>${U.tabla(cols, arqs.slice(0, 10).map(fila), { vacio: 'Todavía no hay arqueos.' })}</section>`;

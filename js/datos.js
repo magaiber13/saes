@@ -5,8 +5,8 @@
 (function () {
   const S = window.SAES; const U = S.u; const C = S.calc;
   const CFG = window.SAES_CONFIG || {};
-  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas'];
-  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas'];
+  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas', 'vales'];
+  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas', 'vales'];
   const pk = (t) => (t === 'precios' ? 'grupo' : 'id');
   const ahora = () => new Date().toISOString();
 
@@ -85,7 +85,7 @@
     const permitido = {
       estacion: admin, productos: admin, perfiles: admin,
       precios: esGestor(r), faltantes: esGestor(r), depositos: esGestor(r), llamadas_atencion: admin,
-      estaciones: admin, precios_historial: esGestor(r), cierres_diarios: esGestor(r), ventas_facturadas: esGestor(r),
+      estaciones: admin, precios_historial: esGestor(r), cierres_diarios: esGestor(r), ventas_facturadas: esGestor(r), vales: esGestor(r),
     }[tabla];
     if (!permitido) throw new Error('No tienes permiso para modificar ' + tabla.replace('_', ' '));
   }
