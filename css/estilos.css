@@ -408,3 +408,10 @@ select.falta-elegir { border: 2px solid #f59e0b; background: #fffbeb; }
 .xl .ar { font-family: Arial, Helvetica, sans-serif; }
 .xl .bco { color: #fff; }
 .xl .s7 { font-size: 7pt; }
+
+/* Faltantes derivados entre operadores */
+.aviso-derivado { display: block; border-left: 4px solid var(--morado); background: #f5f0ff; padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; color: var(--texto); text-decoration: none; }
+a.aviso-derivado { font-weight: 600; }
+section.aviso-derivado p { margin: 6px 0; }
+.nota-derivacion { margin-top: 4px; font-size: .82rem; color: #5b21b6; background: #f5f0ff; border-radius: 6px; padding: 3px 6px; }
+.nota-derivacion.salida { color: var(--suave); background: #f1f4f8; }

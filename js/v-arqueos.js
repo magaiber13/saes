@@ -268,7 +268,7 @@
           <dt>Resultado</dt><dd>${U.difTxt(a.diferencia)}</dd>
           ${a.justificacion ? `<dt>Observación del operador</dt><dd>${U.esc(a.justificacion)}</dd>` : ''}
           ${a.observacion_supervisor ? `<dt>Observación del supervisor</dt><dd>${U.esc(a.observacion_supervisor)}</dd>` : ''}
-          ${faltante ? `<dt>Faltante</dt><dd>${U.bs(faltante.monto)} · pagado ${U.bs(faltante.pagado)} ${U.estado(faltante.estado)} <a href="#/faltantes">ver</a></dd>` : ''}
+          ${faltante ? `<dt>Faltante</dt><dd>${U.bs(faltante.monto)} · pagado ${U.bs(faltante.pagado)}${C.n(faltante.derivado) ? ' · derivado ' + U.bs(faltante.derivado) : ''} ${U.estado(faltante.estado)} <a href="#/faltantes">ver</a>${(faltante.derivaciones || []).map((d) => `<div class="nota-derivacion salida">↦ ${U.bs(d.monto)} derivado a <b>${U.esc(d.a_operador)}</b> por ${U.esc(d.por || '—')}${d.fecha ? ' el ' + U.fecha(String(d.fecha).slice(0, 10)) : ''}<br>Motivo: ${U.esc(d.motivo)}</div>`).join('')}</dd>` : ''}
           ${a.deposito_id ? `<dt>Depósito</dt><dd><a href="#/deposito/${a.deposito_id}">Ver depósito</a></dd>` : ''}
         </dl>
         ${avisos.length ? `<div class="aviso amarillo"><b>Lecturas iniciales distintas al cierre anterior:</b><br>${avisos.map(U.esc).join('<br>')}</div>` : ''}
