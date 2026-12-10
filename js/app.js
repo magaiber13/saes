@@ -107,7 +107,7 @@
     // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel
     const hojaAct = ruta === 'consolidado' ? (S.query().hoja || 'arq') : null;
     const mesAct = ruta === 'consolidado' && S.query().mes ? '&mes=' + S.query().mes : '';
-    const itemsDe = (m) => (m.g !== 'liquidos' ? m.items : [...m.items, ...(S.HOJAS_CONSOLIDADO || []).map((h) => ({
+    const itemsDe = (m) => (m.g !== 'liquidos' ? m.items : [...m.items, ...(S.hojasMenu ? S.hojasMenu() : S.HOJAS_CONSOLIDADO || []).map((h) => ({
       ruta: `consolidado?hoja=${h.id}${mesAct}`, hoja: h.id, t: h.t, sub: h.n, roles: GEST, i: h.listo ? 'hoja' : 'lista', pend: !h.listo, act: hojaAct === h.id }))]);
     const menu = MENU.map((m) => {
       if (!m.g) return m.roles.includes(p.rol) ? enlace(m) : '';

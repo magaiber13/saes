@@ -451,3 +451,8 @@ dialog.dialogo form { padding: 20px; }
 .pagina-dia + .pagina-dia { border-top: 2px dashed #b9c6cf; padding-top: 14px; }
 @media print { .pagina-dia { break-after: page; border: 0 !important; } }
 .lateral small.sub { display: block; font-size: 11px; opacity: .75; font-style: normal; line-height: 1.25; margin-top: 1px; }
+
+/* Configuración: hojas del Consolidado */
+.tabla-hojas td { vertical-align: top; } .tabla-hojas input:not([type=checkbox]) { width: 100%; }
+.tabla-hojas td.orden { white-space: nowrap; } .tabla-hojas td.orden button { padding: 4px 8px; min-width: 0; margin-right: 4px; }
+.tabla-hojas tr.oculta td { opacity: .55; } .tabla-hojas small.ayuda { display: block; margin-top: 2px; }

@@ -41,6 +41,16 @@
     { id: 'precios', t: 'PRECIOS', n: 'Precios por fecha', listo: true },
   ];
   S.HOJAS_CONSOLIDADO = HOJAS;
+  // Hojas como las configuró el administrador (Configuración → Hojas del Consolidado): orden, nombre, descripción y ocultas.
+  // Sin configuración: orden y nombres de las pestañas del Excel. conOcultas: incluye las ocultas (para la pantalla de configuración).
+  S.hojasMenu = (conOcultas) => {
+    const cfg = ((S.cat && S.cat.estacion) || {}).menu_hojas || [];
+    const porId = Object.fromEntries(HOJAS.map((h) => [h.id, h]));
+    const lista = [];
+    cfg.forEach((x) => { const h = x && porId[x.id]; if (h && !lista.some((y) => y.id === h.id)) lista.push({ ...h, t: (x.t || '').trim() || h.t, n: x.n != null ? String(x.n).trim() : h.n, oculta: !!x.oculta, tExcel: h.t, nExcel: h.n }); });
+    HOJAS.forEach((h) => { if (!lista.some((y) => y.id === h.id)) lista.push({ ...h, oculta: false, tExcel: h.t, nExcel: h.n }); });
+    return conOcultas ? lista : lista.filter((h) => !h.oculta);
+  };
   const PASOS = { 2: 'el paso 2 (hojas que se calculan solas)', 3: 'el paso 3 (recepciones, tanques y varillaje)', 4: 'el paso 4 (vales, consumo propio, post pago y pago anticipado)', 5: 'el paso 5 (libro de ventas)' };
 
   // Colores de la hoja METTERS por producto: cabecera de máquina, cabecera de manguera y lecturas de cada manguera
@@ -52,12 +62,13 @@
   const ORDEN_TOT = ['gnv', 'diesel', 'gasolina']; // columnas de totales AL, AM, AN
 
   V.consolidado = async (cont) => {
+    const HOJAS = S.hojasMenu();
     let tablas = true;
     try { await S.db.listar('cierres_diarios', { limite: 1 }); } catch (e) { tablas = false; }
     if (!tablas) { cont.innerHTML = '<h1>Consolidado de líquidos</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>'; return; }
     const q = S.query();
     const mes = /^\d{4}-\d{2}$/.test(q.mes || '') ? q.mes : mesDe(U.hoy());
-    let hojaId = HOJAS.some((h) => h.id === q.hoja) ? q.hoja : 'arq';
+    let hojaId = HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
     const desde = mes + '-01', hasta = U.sumarDias(U.sumarDias(desde, 32).slice(0, 7) + '-01', -1);
     const [cierres, ventas, arqs] = await Promise.all([
       S.db.listar('cierres_diarios', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc']] }),

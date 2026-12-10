@@ -516,6 +516,10 @@
           <label class="campo"><span>Productos</span><input data-c="productos" value="${U.esc((c.productos || []).join(', '))}" title="gasolina, diesel, glp, gnv"></label></div>`).join('')}</div>
         <p class="ayuda">Productos posibles: gasolina, diesel, glp, gnv.</p>
         <div class="acciones"><button class="primario">Guardar datos de la estación</button></div></form>
+      <section class="tarjeta" id="cfg-hojas"><h2>Hojas del Consolidado de líquidos</h2>
+        <p class="ayuda">Cambia el nombre, la descripción y el orden de las hojas del menú «Consolidado de líquidos», u oculta las que no se usen. Vale para todos los usuarios. Con ▲ y ▼ se mueve una hoja; «Volver al Excel» deja el orden y los nombres de las pestañas del archivo Consolidado.</p>
+        <div id="lista-hojas"></div>
+        <div class="acciones"><button type="button" id="hojas-excel">Volver al Excel</button><button type="button" class="primario" id="hojas-guardar">Guardar menú</button></div></section>
       <section class="tarjeta"><h2>Productos</h2><p class="ayuda">GNV está registrado pero desactivado hasta contar con la licencia de la ANH.</p>
         ${U.tabla([{ t: 'Producto', k: 'nombre' }, { t: 'Dispensadores', f: (p) => (p.dispensadores || []).map((d) => `${d.id} (${d.mangueras.join('/')})`).join(', ') || '—' }, { t: 'Activo', f: (p) => `<label class="check"><input type="checkbox" data-prod="${p.id}" ${p.activo ? 'checked' : ''}> ${p.activo ? 'Sí' : 'No'}</label>` }], productos)}</section>
       ${S.db.modo === 'local' ? `<section class="tarjeta"><h2>Modo demostración</h2><p>Los datos están solo en este navegador. Para usar el sistema en la estación, conecta Supabase siguiendo la guía <a href="LEEME.html" target="_blank">LEEME</a>.</p><button class="peligro" id="reiniciar">Reiniciar datos de demostración</button></section>` : ''}`;
@@ -536,6 +540,40 @@
       try { await S.db.actualizar('productos', e.target.dataset.prod, { activo, motivo_cambio: (activo ? 'Producto activado' : 'Producto desactivado') }); await S.srv.cargarCatalogos(); U.toast('Producto actualizado.'); S.mostrar(); }
       catch (err) { e.target.checked = !activo; U.toast(err.message, 'error'); }
     });
+    // ---- Hojas del Consolidado: orden, nombre, descripción y ocultas ----
+    let hojas = S.hojasMenu ? S.hojasMenu(true).map((h) => ({ id: h.id, t: h.t, n: h.n || '', oculta: h.oculta, tExcel: h.tExcel, nExcel: h.nExcel || '', listo: h.listo })) : [];
+    const pintarHojas = () => {
+      U.$('#lista-hojas', cont).innerHTML = `<table class="tabla tabla-hojas"><thead><tr><th>Orden</th><th>Nombre en el menú</th><th>Descripción</th><th>Mostrar</th></tr></thead><tbody>
+        ${hojas.map((h, i) => `<tr data-i="${i}"${h.oculta ? ' class="oculta"' : ''}>
+          <td class="orden"><button type="button" data-mov="-1" ${i ? '' : 'disabled'} title="Subir">▲</button><button type="button" data-mov="1" ${i < hojas.length - 1 ? '' : 'disabled'} title="Bajar">▼</button></td>
+          <td><input data-k="t" value="${U.esc(h.t)}" placeholder="${U.esc(h.tExcel)}" maxlength="60"><small class="ayuda">En el Excel: ${U.esc(h.tExcel)}${h.listo ? '' : ' · próximamente'}</small></td>
+          <td><input data-k="n" value="${U.esc(h.n)}" placeholder="${U.esc(h.nExcel)}" maxlength="80"></td>
+          <td><label class="check"><input type="checkbox" data-k="oculta" ${h.oculta ? '' : 'checked'}> Sí</label></td></tr>`).join('')}</tbody></table>`;
+    };
+    const leerHojas = () => U.$$('#lista-hojas tr[data-i]', cont).forEach((tr) => {
+      const h = hojas[Number(tr.dataset.i)];
+      h.t = tr.querySelector('[data-k=t]').value; h.n = tr.querySelector('[data-k=n]').value; h.oculta = !tr.querySelector('[data-k=oculta]').checked;
+    });
+    if (hojas.length) {
+      pintarHojas();
+      U.$('#lista-hojas', cont).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-mov]'); if (!b) return;
+        leerHojas();
+        const i = Number(b.closest('tr').dataset.i), j = i + Number(b.dataset.mov);
+        if (j < 0 || j >= hojas.length) return;
+        [hojas[i], hojas[j]] = [hojas[j], hojas[i]]; pintarHojas();
+      });
+      U.$('#hojas-excel', cont).onclick = () => { const base = S.HOJAS_CONSOLIDADO; hojas = base.map((h) => ({ id: h.id, t: h.t, n: h.n || '', oculta: false, tExcel: h.t, nExcel: h.n || '', listo: h.listo })); pintarHojas(); U.toast('Orden y nombres del Excel. Pulsa «Guardar menú» para aplicarlo.'); };
+      U.$('#hojas-guardar', cont).onclick = async () => {
+        leerHojas();
+        if (!hojas.some((h) => !h.oculta)) { U.toast('Deja al menos una hoja visible.', 'error'); return; }
+        const vacia = hojas.find((h) => !h.t.trim()); if (vacia) { U.toast(`Escribe un nombre para la hoja «${vacia.tExcel}».`, 'error'); return; }
+        const igualExcel = hojas.every((h, i) => h.id === S.HOJAS_CONSOLIDADO[i].id && h.t.trim() === h.tExcel && h.n.trim() === h.nExcel && !h.oculta);
+        const menu_hojas = igualExcel ? [] : hojas.map((h) => ({ id: h.id, t: h.t.trim(), n: h.n.trim(), oculta: !!h.oculta }));
+        try { await S.db.actualizar('estacion', 1, { menu_hojas, motivo_cambio: 'Hojas del Consolidado: orden y nombres' }); await S.srv.cargarCatalogos(); U.toast('Menú guardado.'); S.mostrar(); }
+        catch (err) { U.toast(/menu_hojas/.test(err.message) ? 'Falta ejecutar en Supabase el archivo supabase/migracion_2026-12-10_menu_hojas.sql' : err.message, 'error'); }
+      };
+    }
     const rd = U.$('#reiniciar', cont);
     if (rd) rd.onclick = async () => { if (await U.confirmar('Reiniciar demostración', 'Se borrarán todos los datos de prueba de este navegador.', 'Reiniciar', 'peligro')) { await S.db.reiniciarDemo(); location.hash = '#/ingresar'; location.reload(); } };
   };
