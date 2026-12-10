@@ -405,3 +405,6 @@ dialog.dialogo form { padding: 20px; }
 .xl .ar { font-family: Arial, Helvetica, sans-serif; }
 .xl .bco { color: #fff; }
 .xl .s7 { font-size: 7pt; }
+/* Arqueo nuevo: turno y producto que faltan elegir; datos del turno resaltados */
+select.falta-elegir { border: 2px solid #f59e0b; background: #fffbeb; }
+.copia-datos { font-size: 1.05rem; }
