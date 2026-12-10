@@ -162,6 +162,7 @@
     if (det.some((v) => !(n(v) > 0) || !dosDecimales(n(v)))) e.push('Los cobros POS deben ser mayores que cero y con hasta dos decimales.');
     if (det.length && Math.abs(sumaPos(det) - r.pos) > 0.005) e.push('El total POS no coincide con la suma de cobros.');
     if (r.resultado === 'faltante' && !String(d.justificacion || '').trim()) e.push('Hay un faltante: escribe la observación o motivo antes de enviar.');
+    if (r.resultado === 'faltante' && d.derivarA && String(d.derivarMotivo || '').trim().length < 5) e.push('Elegiste derivar el faltante a otro operador: escribe el motivo de la derivación.');
     return e;
   }
 

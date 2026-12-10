@@ -75,11 +75,19 @@
 
   srv.registrarFaltante = async (a, cambios) => {
     const act = await srv.guardarRevision(a, { ...cambios, estado: 'faltante_pendiente' });
-    await db().insertar('faltantes', {
+    const f = await db().insertar('faltantes', {
       arqueo_id: act.id, operador_id: act.operador_id, operador_nombre: act.operador_nombre, fecha: act.fecha, turno: act.turno,
       producto_id: act.producto_id, monto: C.r2(-act.diferencia), pagado: 0, pagos: [], estado: 'pendiente', registrado_por: yo().nombre,
       motivo_cambio: 'Faltante registrado en la revisión',
     });
+    // Derivación indicada en el arqueo: el faltante pasa directo al operador elegido
+    const dv = act.datos || {};
+    if (dv.derivarA && dv.derivarA !== act.operador_id) {
+      try {
+        await db().derivarFaltante(f.id, dv.derivarA, f.monto, `Indicado por ${act.operador_nombre} en su arqueo: ${String(dv.derivarMotivo || '').trim()}`);
+        act.derivadoA = dv.derivarANombre || 'otro operador';
+      } catch (e) { act.errorDerivar = e.message; }
+    }
     return act;
   };
 

@@ -227,6 +227,7 @@
           <dt>Revisor</dt><dd>${U.esc(a.revisor_nombre || '—')}${a.revisado_en ? ' · ' + U.fechaHora(a.revisado_en) : ''}${tRev != null ? ` <small>(revisión: ${U.durTxt(tRev)})</small>` : ''}</dd>
           <dt>Resultado</dt><dd>${U.difTxt(a.diferencia)}</dd>
           ${a.justificacion ? `<dt>Observación del operador</dt><dd>${U.esc(a.justificacion)}</dd>` : ''}
+          ${a.datos && a.datos.derivarA && !faltante ? `<dt>Derivación indicada</dt><dd>El operador indica que el faltante es de <b>${U.esc(a.datos.derivarANombre || 'otro operador')}</b>. Motivo: ${U.esc(a.datos.derivarMotivo || '—')}<br><small>Se aplicará al registrar el faltante.</small></dd>` : ''}
           ${a.observacion_supervisor ? `<dt>Observación del supervisor</dt><dd>${U.esc(a.observacion_supervisor)}</dd>` : ''}
           ${faltante ? `<dt>Faltante</dt><dd>${U.bs(faltante.monto)} · pagado ${U.bs(faltante.pagado)}${C.n(faltante.derivado) ? ' · derivado ' + U.bs(faltante.derivado) : ''} ${U.estado(faltante.estado)} <a href="#/faltantes">ver</a>${(faltante.derivaciones || []).map((d) => `<div class="nota-derivacion salida">↦ ${U.bs(d.monto)} derivado a <b>${U.esc(d.a_operador)}</b> por ${U.esc(d.por || '—')}${d.fecha ? ' el ' + U.fecha(String(d.fecha).slice(0, 10)) : ''}<br>Motivo: ${U.esc(d.motivo)}</div>`).join('')}</dd>` : ''}
           ${a.deposito_id ? `<dt>Depósito</dt><dd><a href="#/deposito/${a.deposito_id}">Ver depósito</a></dd>` : ''}
@@ -275,7 +276,7 @@
     let original = null;
     let ultimo = null;
     const form = S.FormArqueo(U.$('#form-revision', zona), {
-      prod, precios: a.precios, datos: a.datos, modo: 'revision',
+      prod, precios: a.precios, datos: a.datos, modo: 'revision', operadorId: a.operador_id,
       alCambiar: (r) => {
         ultimo = r;
         const el = U.$('#rev-res', zona);
@@ -311,9 +312,14 @@
       const cambios = { datos, precios, observacion: U.$('#obs-sup', zona).value.trim(), motivo };
       try {
         if (accion === 'aprobar') await S.srv.aprobar(a, cambios);
-        else if (accion === 'faltante') await S.srv.registrarFaltante(a, cambios);
+        else if (accion === 'faltante') {
+          const act = await S.srv.registrarFaltante(a, cambios);
+          if (act.errorDerivar) U.toast('Faltante registrado, pero no se pudo derivar: ' + act.errorDerivar + ' Derívalo desde Historial de faltantes.', 'error');
+          else U.toast(act.derivadoA ? 'Faltante registrado y derivado a ' + act.derivadoA + '.' : 'Arqueo registrado con faltante pendiente.');
+          S.mostrar(); return;
+        }
         else await S.srv.guardarRevision(a, cambios);
-        U.toast(accion === 'aprobar' ? 'Arqueo aprobado.' : accion === 'faltante' ? 'Arqueo registrado con faltante pendiente.' : 'Correcciones guardadas.');
+        U.toast(accion === 'aprobar' ? 'Arqueo aprobado.' : 'Correcciones guardadas.');
         S.mostrar();
       } catch (e) { U.toast(e.message, 'error'); }
     }

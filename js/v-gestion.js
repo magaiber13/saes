@@ -16,6 +16,8 @@
     if (estado) filtro.eq = { estado };
     const [filas, llamadas, perfiles] = await Promise.all([S.db.listar('faltantes', filtro), S.db.listar('llamadas_atencion'), S.db.listar('perfiles', { orden: [['nombre', 'asc']] })]);
     const operadores = perfiles.filter((p) => p.activo && p.rol === 'operador');
+    // Derivación indicada por el operador en su arqueo: se muestra a su nombre (la aplicó el supervisor al registrar el faltante)
+    filas.forEach((f) => { const m = /^Indicado por (.+?) en su arqueo: ([\s\S]*)$/.exec(f.motivo_derivacion || ''); if (f.origen === 'derivacion' && m) { f.derivado_por_nombre = m[1]; f.motivo_derivacion = m[2] + ' (indicado en su arqueo)'; } });
     const llamadaDe = (f) => llamadas.find((l) => l.faltante_id === f.id);
     const saldo = (f) => S.srv.saldoFaltante(f);
     const puedeDerivar = (f) => f.estado === 'pendiente' && saldo(f) > 0.005 && (gestor || f.operador_id === yoId);
