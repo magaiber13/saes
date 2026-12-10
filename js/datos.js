@@ -229,6 +229,44 @@
         if (!a) return pendientes.length ? { vacio: true, pendientes } : null;
         return { fecha: a.fecha, turno: a.turno, operador_nombre: a.operador_nombre, mangueras: U.copia(a.datos.mangueras), glp: U.copia(a.datos.glp), fact_siguiente: a.calculo && a.calculo.glp ? a.calculo.glp.factSiguiente : null, pendientes };
       },
+      // Igual que la función derivar_faltante de la migración 2026-12-08
+      async derivarFaltante(faltanteId, destinoId, monto, motivo) {
+        if (!yo || !yo.activo) throw new Error('Usuario no autorizado o desactivado');
+        const f = db.faltantes.find((x) => x.id === faltanteId);
+        if (!f) throw new Error('Faltante no encontrado');
+        if (f.operador_id !== yo.id && !esGestor(yo.rol)) throw new Error('Solo puedes derivar tus propios faltantes');
+        if (f.estado !== 'pendiente') throw new Error('Solo se pueden derivar faltantes pendientes');
+        monto = C.r2(C.n(monto)); motivo = String(motivo || '').trim();
+        const saldo = C.r2(C.n(f.monto) - C.n(f.pagado) - C.n(f.derivado));
+        if (!(monto > 0)) throw new Error('El monto a derivar debe ser mayor que cero');
+        if (monto > saldo + 0.005) throw new Error('El monto supera el saldo pendiente (' + U.bs(saldo) + ')');
+        if (motivo.length < 5) throw new Error('Escribe el motivo de la derivación');
+        const d = db.perfiles.find((p) => p.id === destinoId);
+        if (!d || !d.activo || d.rol !== 'operador') throw new Error('Elige un operador activo');
+        if (d.id === f.operador_id) throw new Error('No se puede derivar al mismo operador');
+        const id = U.uuid(), t = ahora();
+        const nuevo = {
+          id, origen: 'derivacion', derivado_de: f.id, arqueo_id: null, deposito_id: f.deposito_id || null, nota: f.nota || null,
+          operador_id: d.id, operador_nombre: d.nombre, fecha: f.fecha, turno: f.turno || null, producto_id: f.producto_id || null,
+          monto, pagado: 0, pagos: [], derivado: 0, derivaciones: [], estado: 'pendiente', registrado_por: yo.nombre,
+          derivado_desde_nombre: f.operador_nombre, derivado_por_nombre: yo.nombre, motivo_derivacion: motivo, derivado_en: t, estacion_id: f.estacion_id || 1,
+          created_at: t, updated_at: t, motivo_cambio: 'Faltante derivado por ' + yo.nombre + ' desde ' + f.operador_nombre + ': ' + motivo,
+        };
+        db.faltantes.push(nuevo);
+        auditar('faltantes', 'INSERT', null, nuevo);
+        const i = db.faltantes.indexOf(f);
+        const derivado = C.r2(C.n(f.derivado) + monto);
+        const act = {
+          ...f, derivado, updated_at: t,
+          derivaciones: [...(f.derivaciones || []), { fecha: t, monto, a_operador_id: d.id, a_operador: d.nombre, faltante_id: id, motivo, por: yo.nombre }],
+          estado: C.r2(C.n(f.monto) - C.n(f.pagado) - derivado) <= 0.005 ? 'derivado' : f.estado,
+          motivo_cambio: 'Derivado a ' + d.nombre + ' (' + U.bs(monto) + '): ' + motivo,
+        };
+        db.faltantes[i] = act;
+        auditar('faltantes', 'UPDATE', f, act);
+        guardar();
+        return id;
+      },
       async reiniciarDemo() { localStorage.removeItem(CLAVE); sessionStorage.removeItem(SESION); db = null; yo = null; },
     };
     return api;
@@ -300,6 +338,11 @@
       },
       async upsert(tabla, filas, claves) { const { data, error } = await sb.from(tabla).upsert(filas, { onConflict: claves.join(',') }).select(); err(error); return data || []; },
       async eliminar(tabla, id) { const { error } = await sb.from(tabla).delete().eq(pk(tabla), id); err(error); },
+      async derivarFaltante(faltanteId, destinoId, monto, motivo) {
+        const { data, error } = await sb.rpc('derivar_faltante', { p_faltante: faltanteId, p_destino: destinoId, p_monto: monto, p_motivo: motivo });
+        if (error && /derivar_faltante|function .* does not exist|schema cache/i.test(error.message)) throw new Error('Falta ejecutar en Supabase la migración migracion_2026-12-08_derivar_faltantes.sql.');
+        err(error); return data;
+      },
       async ultimoCierre(producto, fecha, turnoOrden) {
         const args = { p_producto: producto, p_fecha: fecha, p_turno_orden: turnoOrden };
         const [r1, r2] = await Promise.all([sb.rpc('ultimo_cierre', args), sb.rpc('borradores_previos', args)]);

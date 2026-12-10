@@ -37,6 +37,7 @@
     incluido_deposito: { t: 'Incluido en depósito', c: 'morado' },
     pendiente: { t: 'Pendiente', c: 'rojo' },
     regularizado: { t: 'Regularizado', c: 'verde' },
+    derivado: { t: 'Derivado', c: 'morado' },
     emitida: { t: 'Emitida', c: 'verde' },
     vigente: { t: 'Vigente', c: 'verde' },
     anulado: { t: 'Anulado', c: 'gris' },

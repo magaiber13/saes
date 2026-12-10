@@ -295,7 +295,7 @@
       S.db.listar('faltantes', { eq: { estado: 'pendiente' } }),
     ]);
     const cuenta = (e) => arqs.filter((a) => a.estado === e).length;
-    const montoFalt = falts.reduce((s, f) => s + (f.monto - f.pagado), 0);
+    const montoFalt = falts.reduce((s, f) => s + S.srv.saldoFaltante(f), 0);
     const fila = (a) => ({ ...a, _attr: `data-ir="arqueo/${a.id}" class="clic"` });
     const cols = [
       { t: 'Fecha', f: (a) => U.fecha(a.fecha) }, { t: 'Turno', k: 'turno' }, { t: 'Producto', f: (a) => U.esc(S.srv.nombreProducto(a.producto_id)) },
@@ -325,6 +325,7 @@
           <div class="kpi azul"><span>Enviados (puedes corregir)</span><b>${cuenta('enviado')}</b></div>
           <a class="kpi rojo" href="#/faltantes"><span>Mis faltantes pendientes</span><b>${falts.length}</b><small>${U.bs(montoFalt)}</small></a>
         </div>
+        ${(() => { const r = falts.filter((f) => f.origen === 'derivacion'); return r.length ? `<a class="aviso-derivado" href="#/faltantes">Te derivaron ${r.length === 1 ? 'una deuda' : r.length + ' deudas'} de otro operador (${U.bs(r.reduce((s, f) => s + S.srv.saldoFaltante(f), 0))}). Toca aquí para ver quién y por qué.</a>` : ''; })()}
         <section class="tarjeta"><h2>Mis últimos arqueos</h2>${U.tabla(cols, mios.map(fila), { vacio: 'Todavía no registraste arqueos.' })}</section>`;
     }
     S.activarFilasClic(cont);
