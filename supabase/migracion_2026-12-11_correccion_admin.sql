@@ -7,10 +7,17 @@
 -- Qué permite: en un arqueo aprobado o con faltante pendiente (que no esté
 -- dentro de un depósito del sistema anterior), el ADMINISTRADOR puede
 -- cambiar la fecha, el turno y las lecturas (metters / garrafas). Los
--- montos se recalculan. No puede tocar el efectivo, el POS, el estado,
--- el operador ni los precios. El motivo es obligatorio y queda en la
+-- montos se recalculan y, si la diferencia cambia, el arqueo pasa a
+-- «aprobado» o «con faltante pendiente» según corresponda y su faltante
+-- se ajusta (la app lo hace). No puede tocar el efectivo, el POS, el
+-- operador ni los precios. El motivo es obligatorio y queda en la
 -- auditoría como «Corrección del administrador: ...».
+-- Agrega el estado «anulado» para un faltante que desaparece al corregir.
 -- =====================================================================
+
+alter table public.faltantes drop constraint if exists faltantes_estado_check;
+alter table public.faltantes add constraint faltantes_estado_check
+  check (estado in ('pendiente','regularizado','derivado','anulado'));
 
 create or replace function public.validar_arqueo() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -18,7 +25,7 @@ declare
   r text := public.mi_rol();
   fijos text[] := array['estado','deposito_id','updated_at','motivo_cambio'];
   editables text[] := array['fecha','turno','turno_orden','datos','calculo','esperado','efectivo','pos','diferencia',
-                            'monto_nac','diferencial','volumen','updated_at','motivo_cambio'];
+                            'monto_nac','diferencial','volumen','estado','resultado','updated_at','motivo_cambio'];
   tol numeric := coalesce((select tolerancia from public.estacion where id = 1), 0.10);
 begin
   if r is null then raise exception 'Usuario no autorizado o desactivado'; end if;
@@ -87,7 +94,7 @@ begin
 
   -- NUEVO (2026-12-11): corrección del administrador en un arqueo ya revisado
   if r = 'administrador' and old.estado in ('aprobado','faltante_pendiente')
-     and new.estado = old.estado and old.deposito_id is null then
+     and new.estado in ('aprobado','faltante_pendiente') and old.deposito_id is null then
     if coalesce(new.motivo_cambio, '') not like 'Corrección del administrador: _%' then
       raise exception 'Indica el motivo de la corrección';
     end if;
@@ -98,6 +105,14 @@ begin
     if (coalesce(new.datos, '{}'::jsonb) - 'mangueras' - 'glp') <> (coalesce(old.datos, '{}'::jsonb) - 'mangueras' - 'glp') then
       raise exception 'El administrador solo puede corregir la fecha, el turno y las lecturas';
     end if;
+    -- El estado sigue a la nueva diferencia
+    if new.estado = 'aprobado' and new.diferencia < -(tol + 0.005) then
+      raise exception 'Con la corrección hay faltante: el arqueo debe quedar con faltante pendiente';
+    end if;
+    if new.estado = 'faltante_pendiente' and new.diferencia >= -(tol + 0.005) then
+      raise exception 'Con la corrección ya no hay faltante: el arqueo debe quedar aprobado';
+    end if;
+    new.resultado := new.estado;
     new.turno_orden := coalesce(new.turno_orden, old.turno_orden);
     return new;
   end if;

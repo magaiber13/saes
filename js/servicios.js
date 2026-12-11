@@ -92,8 +92,20 @@
   };
 
   // Corrección del administrador en un arqueo ya revisado: fecha, turno y lecturas (metters o garrafas).
-  // Los montos se recalculan; el efectivo, el POS, el estado y el faltante registrado no cambian
-  // (si la diferencia ya no coincide con el faltante, se avisa para ajustarlo a mano).
+  // Los montos se recalculan; el efectivo, el POS y los precios no cambian. Si cambia la diferencia,
+  // el arqueo pasa a aprobado / con faltante pendiente y su faltante se ajusta, crea o anula (Magaiber, 2026-12-11).
+  srv.planFaltanteCorreccion = (faltante, diferencia) => {
+    const nuevo = C.clasificar(diferencia) === 'faltante' ? C.r2(-diferencia) : 0;
+    if (!faltante) return nuevo > 0 ? { accion: 'crear', monto: nuevo } : { accion: 'nada' };
+    if (faltante.estado === 'anulado') return nuevo > 0 ? { accion: 'reactivar', monto: nuevo } : { accion: 'nada' };
+    const usado = C.r2(C.n(faltante.pagado) + C.n(faltante.derivado));
+    if (Math.abs(nuevo - C.n(faltante.monto)) < 0.005) return { accion: 'nada' };
+    if (nuevo + 0.005 < usado) {
+      return { accion: 'bloqueado', monto: nuevo, error: `El faltante de ${faltante.operador_nombre} ya tiene ${U.bs(usado)} pagados o derivados, más que el nuevo faltante (${U.bs(nuevo)}). Arregla primero los pagos o derivaciones.` };
+    }
+    if (nuevo === 0) return { accion: 'anular', monto: 0 };
+    return { accion: 'ajustar', monto: nuevo };
+  };
   srv.corregirArqueoAdmin = async (a, { fecha, turno, datos, motivo }) => {
     if (!srv.esAdmin()) throw new Error('Solo el administrador puede corregir un arqueo revisado.');
     if (!['aprobado', 'faltante_pendiente'].includes(a.estado) || a.deposito_id) throw new Error('Solo se corrigen arqueos aprobados o con faltante pendiente que no estén en un depósito.');
@@ -109,26 +121,41 @@
       if (d) throw new Error(`El ${U.fecha(dia)} ya está en el depósito ${d.codigo}. Anúlalo primero para corregir este arqueo.`);
     }
     const cols = srv.columnasCalculo(prod, datos, a.precios);
+    const faltante = (await db().listar('faltantes', { eq: { arqueo_id: a.id } }))[0] || null;
+    const plan = srv.planFaltanteCorreccion(faltante, cols.diferencia);
+    if (plan.accion === 'bloqueado') throw new Error(plan.error);
+    const estado = C.clasificar(cols.diferencia) === 'faltante' ? 'faltante_pendiente' : 'aprobado';
+    const mot = 'Corrección del administrador: ' + motivo;
     let act;
     try {
-      act = await db().actualizar('arqueos', a.id, {
-        fecha, turno, turno_orden: S.ordenTurno(turno), datos, ...cols, motivo_cambio: 'Corrección del administrador: ' + motivo,
-      });
+      act = await db().actualizar('arqueos', a.id, { fecha, turno, turno_orden: S.ordenTurno(turno), datos, ...cols, estado, motivo_cambio: mot });
     } catch (e) {
       if (/duplicate|unique|Ya existe/i.test(e.message)) throw new Error(`${a.operador_nombre} ya tiene otro arqueo de ${prod.nombre} el ${U.fecha(fecha)} turno ${turno}.`);
       throw e;
     }
-    const faltante = (await db().listar('faltantes', { eq: { arqueo_id: a.id } }))[0] || null;
-    if (faltante && (faltante.fecha !== fecha || faltante.turno !== turno)) {
-      await db().actualizar('faltantes', faltante.id, { fecha, turno, motivo_cambio: 'Fecha/turno del arqueo corregidos por el administrador: ' + motivo });
+    const motF = 'Arqueo corregido por el administrador: ' + motivo;
+    if (plan.accion === 'crear') {
+      await db().insertar('faltantes', {
+        arqueo_id: a.id, operador_id: a.operador_id, operador_nombre: a.operador_nombre, fecha, turno, producto_id: a.producto_id,
+        monto: plan.monto, pagado: 0, pagos: [], estado: 'pendiente', registrado_por: yo().nombre, motivo_cambio: motF,
+      });
+    } else if (faltante) {
+      const c = { fecha, turno, motivo_cambio: motF };
+      if (plan.accion === 'anular') c.estado = 'anulado';
+      if (plan.accion === 'ajustar' || plan.accion === 'reactivar') {
+        c.monto = plan.monto;
+        const saldo = C.r2(plan.monto - C.n(faltante.pagado) - C.n(faltante.derivado));
+        c.estado = saldo > 0.005 ? 'pendiente' : C.n(faltante.pagado) > 0.005 ? 'regularizado' : 'derivado';
+      }
+      if (c.estado || c.monto != null || faltante.fecha !== fecha || faltante.turno !== turno) await db().actualizar('faltantes', faltante.id, c);
     }
-    return { act, faltante };
+    return { act, faltante, plan };
   };
 
   srv.devolver = (a, motivo) => db().actualizar('arqueos', a.id, { estado: 'enviado', motivo_cambio: 'Devuelto al operador: ' + motivo });
 
   // Saldo de un faltante: lo que falta pagar menos lo derivado a otros operadores
-  srv.saldoFaltante = (f) => C.r2(C.n(f.monto) - C.n(f.pagado) - C.n(f.derivado));
+  srv.saldoFaltante = (f) => (f.estado === 'anulado' ? 0 : C.r2(C.n(f.monto) - C.n(f.pagado) - C.n(f.derivado)));
 
   // Derivar todo o parte del saldo a otro operador (motivo obligatorio). Devuelve el id del faltante nuevo.
   srv.derivarFaltante = (f, destinoId, monto, motivo) => db().derivarFaltante(f.id, destinoId, C.r2(C.n(monto)), String(motivo || '').trim());

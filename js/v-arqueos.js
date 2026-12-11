@@ -311,7 +311,7 @@
     zona.innerHTML = `
       <section class="tarjeta revision" id="correccion-admin">
         <h2>Corregir arqueo (administrador)</h2>
-        <p class="ayuda">Para arreglar un arqueo ya revisado: fecha o turno equivocados, lecturas mal escritas o lados A/B al revés. El efectivo, el POS y los precios no cambian. El motivo queda en el historial de cambios.</p>
+        <p class="ayuda">Para arreglar un arqueo ya revisado: fecha o turno equivocados, lecturas mal escritas o lados A/B al revés. El efectivo, el POS y los precios no cambian. Si cambia la diferencia, el faltante del operador se ajusta solo. El motivo queda en el historial de cambios.</p>
         <div class="fila-campos">
           <label class="campo"><span>Fecha del arqueo</span><input type="date" id="co-fecha" value="${U.esc(a.fecha)}" max="${U.sumarDias(U.hoy(), 1)}"></label>
           <label class="campo"><span>Turno</span><select id="co-turno">${turnos.map((t) => `<option ${t === a.turno ? 'selected' : ''}>${U.esc(t)}</option>`).join('')}</select></label>
@@ -342,19 +342,29 @@
       return nd;
     };
     const antes = a.calculo || C.calcular(prod, a.datos || {}, a.precios);
+    const quien = U.esc(a.operador_nombre);
+    const textoPlan = (p) => ({
+      crear: `Ahora hay faltante: se registrará un faltante de <b>${U.bs(p.monto)}</b> a ${quien} y el arqueo quedará con faltante pendiente.`,
+      reactivar: `Ahora hay faltante: el faltante anulado de ${quien} vuelve a quedar pendiente por <b>${U.bs(p.monto)}</b>.`,
+      ajustar: faltante ? `El faltante de ${quien} pasa de ${U.bs(faltante.monto)} a <b>${U.bs(p.monto)}</b>.` : '',
+      anular: faltante ? `Ya no hay faltante: el faltante de ${U.bs(faltante.monto)} de ${quien} se anula y el arqueo queda aprobado.` : '',
+      bloqueado: p.error ? U.esc(p.error) : '',
+      nada: 'La diferencia del arqueo cambia, pero no hay faltante que registrar ni ajustar.',
+    })[p.accion];
     const comparar = () => {
       const r = C.calcular(prod, leer(), a.precios);
       const u = glp ? 'garrafas' : prod.unidad;
       const cant = (x) => (glp ? U.entero((x.glp || {}).vendidas) : U.num(x.neto, 3));
       const malas = glp ? [] : (r.mangueras || []).filter((m) => m.invalida);
       const cambiaDif = Math.abs(C.n(r.diferencia) - C.n(a.diferencia)) > 0.005;
+      const plan = S.srv.planFaltanteCorreccion(faltante, r.diferencia);
       $('#co-comparar').innerHTML = `<table class="tabla"><thead><tr><th></th><th class="num">Antes</th><th class="num">Después</th></tr></thead><tbody>
           <tr><td>Vendido (${U.esc(u)})</td><td class="num">${cant(antes)}</td><td class="num">${cant(r)}</td></tr>
           <tr><td>Esperado</td><td class="num">${U.bs(a.esperado)}</td><td class="num">${U.bs(r.esperado)}</td></tr>
           <tr><td>Resultado</td><td class="num">${U.difTxt(a.diferencia)}</td><td class="num">${U.difTxt(r.diferencia)}</td></tr></tbody></table>
         ${malas.length ? `<div class="aviso rojo">La lectura final es menor que la inicial en: ${malas.map((m) => U.esc(m.disp + ' ' + m.lado)).join(', ')}.</div>` : ''}
-        ${cambiaDif ? `<div class="aviso amarillo">⚠️ La diferencia del arqueo cambia. ${faltante ? 'El estado y el faltante registrado no cambian solos: ajusta el faltante en <b>Historial de faltantes</b> si corresponde.' : 'El estado del arqueo no cambia solo: si ahora hay faltante, regularízalo con el operador.'}</div>` : ''}`;
-      return { r, malas };
+        ${cambiaDif || plan.accion !== 'nada' ? `<div class="aviso ${plan.accion === 'bloqueado' ? 'rojo' : 'amarillo'}">⚠️ ${textoPlan(plan)}</div>` : ''}`;
+      return { r, malas, plan };
     };
     zona.addEventListener('input', comparar);
     zona.querySelectorAll('[data-intercambiar]').forEach((b) => (b.onclick = () => {
@@ -372,13 +382,14 @@
       const err = $('#co-error'); err.hidden = true;
       const fecha = $('#co-fecha').value, turno = $('#co-turno').value, motivo = $('#co-motivo').value.trim();
       const datos = leer();
-      const { r, malas } = comparar();
-      const problemas = [!fecha && 'Indica la fecha.', !motivo && 'Escribe el motivo de la corrección.', malas.length && 'Hay lecturas finales menores que las iniciales.'].filter(Boolean);
+      const { r, malas, plan } = comparar();
+      const problemas = [!fecha && 'Indica la fecha.', !motivo && 'Escribe el motivo de la corrección.', malas.length && 'Hay lecturas finales menores que las iniciales.', plan.accion === 'bloqueado' && plan.error].filter(Boolean);
       const igual = fecha === a.fecha && turno === a.turno && JSON.stringify(datos) === JSON.stringify(a.datos || {});
       if (igual) problemas.push('No cambiaste nada.');
       if (problemas.length) { err.innerHTML = problemas.map(U.esc).join('<br>'); err.hidden = false; return; }
       const cambios = [fecha !== a.fecha && `Fecha: ${U.fecha(a.fecha)} → <b>${U.fecha(fecha)}</b>`, turno !== a.turno && `Turno: ${U.esc(a.turno)} → <b>${U.esc(turno)}</b>`,
-        JSON.stringify(datos) !== JSON.stringify(a.datos || {}) && `Lecturas corregidas · esperado ${U.bs(a.esperado)} → <b>${U.bs(r.esperado)}</b>`].filter(Boolean);
+        JSON.stringify(datos) !== JSON.stringify(a.datos || {}) && `Lecturas corregidas · esperado ${U.bs(a.esperado)} → <b>${U.bs(r.esperado)}</b>`,
+        plan.accion !== 'nada' && textoPlan(plan)].filter(Boolean);
       if (!(await U.confirmar('Guardar corrección', cambios.join('<br>') + '<br><br>Motivo: ' + U.esc(motivo), 'Guardar corrección', 'primario'))) return;
       $('#co-guardar').disabled = true;
       try {
