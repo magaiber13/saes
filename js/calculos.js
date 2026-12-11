@@ -413,10 +413,10 @@
      ese producto y día = monto a depositar. Diferencial: litros a precio internacional del día × (precio
      internacional − precio nacional), a su cuenta. GLP: garrafas vendidas × precio del GLP − su POS.
      precioDe(grupo_precio, fecha) → {nac, intl, ref}
-     ajustes: { venta: {'AAAA-MM-DD|grupo': monto}, diferencial: {...}, cortes: {denom: cantidad} } */
+     ajustes: { venta: {'AAAA-MM-DD|grupo': monto despachado}, pos: {...}, diferencial: {...}, cortes: {denom: cantidad}, ordenPosGlp: ['gasolina','diesel'] } */
   function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes) {
     ajustes = ajustes || {};
-    const ajV = ajustes.venta || {}, ajD = ajustes.diferencial || {}, ajC = ajustes.cortes || {};
+    const ajV = ajustes.venta || {}, ajD = ajustes.diferencial || {}, ajC = ajustes.cortes || {}, ajP = ajustes.pos || {};
     const prodPorId = Object.fromEntries(productos.map((p) => [p.id, p]));
     const nuevo = () => ({ arqueos: 0, turnos: [], litros: 0, vales: 0, consumo: 0, calibracion: 0, muestras: 0, neto: 0, intl: 0, refLitros: 0,
       garrafas: 0, precioNac: 0, montoExacto: 0, nacional: 0, redondeo: 0, diferencial: 0, pos: 0, glp: false });
@@ -492,9 +492,39 @@
       });
     });
 
-    // El POS se resta de cada producto en su día (el GLP con su propio POS)
-    const posParaDeposito = (dia, g) => n(((porDia[dia] || {})[g] || {}).pos);
+    // POS (Magaiber, 2026-12-11): el POS cobrado en GLP no se resta del GLP; pasa a gasolina y, si no
+    // alcanza lo vendido en gasolina ese día, a diésel (sin superar lo vendido de cada uno).
+    // Despachado (venta a precio nacional) y POS se pueden corregir a mano por día y producto.
     const usado = (o, k) => o[k] != null && o[k] !== '';
+    const ordenPosGlp = (ajustes.ordenPosGlp && ajustes.ordenPosGlp.length) ? ajustes.ordenPosGlp : ['gasolina', 'diesel'];
+    const avisosPos = [];
+    dias.forEach((dia) => {
+      const grupos = porDia[dia];
+      Object.entries(grupos).forEach(([g, t]) => {
+        const k = dia + '|' + g;
+        t.venta = usado(ajV, k) ? r2(n(ajV[k])) : t.nacional;
+        t.posPropio = t.pos; t.posGlp = 0;
+        t.posCalculado = t.glp ? 0 : t.pos;
+      });
+      let resto = r2(Object.values(grupos).filter((t) => t.glp).reduce((s, t) => s + n(t.posPropio), 0));
+      ordenPosGlp.forEach((g) => {
+        const t = grupos[g];
+        if (!t || t.glp || resto <= 0.005) return;
+        const x = r2(Math.min(resto, Math.max(0, t.venta - t.posCalculado)));
+        t.posGlp = x; t.posCalculado = r2(t.posCalculado + x); resto = r2(resto - x);
+      });
+      if (resto > 0.005) {
+        // No alcanzó lo vendido en gasolina/diésel: el saldo vuelve al GLP y se avisa
+        const tg = Object.values(grupos).find((t) => t.glp);
+        if (tg) tg.posCalculado = r2(tg.posCalculado + resto);
+        avisosPos.push({ fecha: dia, monto: resto });
+      }
+      Object.entries(grupos).forEach(([g, t]) => {
+        const k = dia + '|' + g;
+        t.posFinal = usado(ajP, k) ? r2(n(ajP[k])) : t.posCalculado;
+        t.aDepositar = Math.max(0, r2(t.venta - t.posFinal));
+      });
+    });
     const cuentasOut = (cuentas || []).map((cta) => {
       const filas = [];
       dias.forEach((dia) => {
@@ -502,11 +532,10 @@
           const t = porDia[dia][g];
           if (!t) return;
           const k = dia + '|' + g;
-          const venta = usado(ajV, k) ? n(ajV[k]) : t.nacional;
           const dif = usado(ajD, k) ? n(ajD[k]) : t.diferencial;
-          const monto = cta.tipo === 'diferencial' ? dif : Math.max(0, r2(venta - posParaDeposito(dia, g)));
+          const monto = cta.tipo === 'diferencial' ? dif : t.aDepositar;
           if (cta.tipo === 'diferencial' && Math.abs(monto) < 0.005) return;
-          filas.push({ fecha: dia, grupo: g, monto: r2(monto), ajustado: cta.tipo === 'diferencial' ? usado(ajD, k) : usado(ajV, k) });
+          filas.push({ fecha: dia, grupo: g, monto: r2(monto), ajustado: cta.tipo === 'diferencial' ? usado(ajD, k) : (usado(ajV, k) || usado(ajP, k)) });
         });
       });
       return { clave: cta.clave, nombre: cta.nombre, numero: cta.numero, tipo: cta.tipo, filas, total: r2(filas.reduce((s, f) => s + f.monto, 0)) };
@@ -514,9 +543,10 @@
 
     const porGrupo = {};
     dias.forEach((dia) => Object.entries(porDia[dia]).forEach(([g, t]) => {
-      const x = (porGrupo[g] = porGrupo[g] || { arqueos: 0, litros: 0, neto: 0, garrafas: 0, nacional: 0, diferencial: 0, pos: 0, glp: t.glp });
+      const x = (porGrupo[g] = porGrupo[g] || { arqueos: 0, litros: 0, neto: 0, garrafas: 0, nacional: 0, venta: 0, diferencial: 0, pos: 0, posFinal: 0, aDepositar: 0, glp: t.glp });
       x.arqueos += t.arqueos; x.litros = r3(x.litros + t.litros); x.neto = r3(x.neto + t.neto); x.garrafas += t.garrafas;
       x.nacional = r2(x.nacional + t.nacional); x.diferencial = r2(x.diferencial + t.diferencial); x.pos = r2(x.pos + t.pos);
+      x.venta = r2(x.venta + t.venta); x.posFinal = r2(x.posFinal + t.posFinal); x.aDepositar = r2(x.aDepositar + t.aDepositar);
     }));
     const denominaciones = S.DENOMS.map((d) => {
       const c = usado(ajC, d) ? Math.max(0, Math.trunc(n(ajC[d]))) : 0;
@@ -529,11 +559,12 @@
       modo: 'metters',
       arqueos: arqueos.length, dias, porDia, porGrupo, avisos,
       cuentas: cuentasOut,
-      totales: { nacional: tot('nacional'), diferencial: tot('diferencial'), pos: tot('pos') },
+      totales: { nacional: tot('nacional'), venta: tot('venta'), diferencial: tot('diferencial'), pos: tot('pos'), posFinal: tot('posFinal'), aDepositar: tot('aDepositar') },
+      avisosPos, ordenPosGlp,
       totalDepositar,
       denominaciones, totalDenominaciones: totalDenoms,
       diferenciaDeposito: totalDenoms > 0 ? r2(totalDenoms - totalDepositar) : 0,
-      hayAjustes: Object.keys(ajV).some((k) => usado(ajV, k)) || Object.keys(ajD).some((k) => usado(ajD, k)),
+      hayAjustes: [ajV, ajD, ajP].some((o) => Object.keys(o).some((k) => usado(o, k))),
       ajustes,
     };
   }
