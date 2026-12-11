@@ -206,25 +206,35 @@
     const vol = (t) => (t.glp ? U.entero(t.garrafas) + ' garrafas' : U.num(t.neto, 3));
     const filasDia = [];
     res.dias.forEach((dia) => Object.entries(res.porDia[dia]).forEach(([g, t]) => filasDia.push({ dia, g, t })));
+    // Depósitos guardados antes del 2026-12-11 no tienen despachado/POS final: se usa lo de entonces
+    const venta = (t) => (t.venta != null ? t.venta : t.nacional);
+    const posF = (t) => (t.posFinal != null ? t.posFinal : t.pos);
+    const aDep = (t) => (t.aDepositar != null ? t.aDepositar : Math.max(0, C.r2(t.nacional - t.pos)));
+    const notaPos = (t) => (t.glp && C.n(t.posPropio) > 0.005 && posF(t) < C.n(t.posPropio) - 0.005 ? `<br><small>cobrado ${U.bs(t.posPropio)}, pasó a otro producto</small>`
+      : !t.glp && C.n(t.posGlp) > 0.005 ? `<br><small>incl. ${U.bs(t.posGlp)} del GLP</small>` : '');
+    const tv = res.totales.venta != null ? res.totales.venta : res.totales.nacional;
+    const tp = res.totales.posFinal != null ? res.totales.posFinal : res.totales.pos;
+    const ta = res.totales.aDepositar != null ? res.totales.aDepositar : Math.max(0, C.r2(res.totales.nacional - res.totales.pos));
     return `
       <div class="kpis">
-        <div class="kpi azul"><span>Venta a precio nacional</span><b>${U.bs(res.totales.nacional)}</b></div>
+        <div class="kpi azul"><span>Despachado (precio nacional)</span><b>${U.bs(tv)}</b></div>
         <div class="kpi azul"><span>Precio internacional (diferencial)</span><b>${U.bs(res.totales.diferencial)}</b></div>
-        <div class="kpi gris"><span>Cobros POS</span><b>${U.bs(res.totales.pos)}</b></div>
+        <div class="kpi gris"><span>Cobros POS</span><b>${U.bs(tp)}</b></div>
         <div class="kpi verde"><span>Total a depositar</span><b>${U.bs(res.totalDepositar)}</b></div>
       </div>
       ${res.hayAjustes ? `<div class="aviso amarillo"><b>Depósito con ajustes manuales.</b>${res.motivoAjustes ? ' Motivo: ' + U.esc(res.motivoAjustes) : ''}</div>` : ''}
       ${(res.avisos || []).length ? `<div class="aviso amarillo"><b>Revise estos metters:</b> la lectura inicial y final del día no coincide con la suma de los turnos (falta un arqueo o una lectura no sigue a la anterior). Se usó la lectura inicial y final del día.<ul>${res.avisos.map((a) => `<li>${U.fecha(a.fecha)} · ${U.esc(a.producto)} ${U.esc(a.manguera)}: metters ${U.num(a.metters, 3)} L · suma de turnos ${U.num(a.turnos, 3)} L</li>`).join('')}</ul></div>` : ''}
+      ${(res.avisosPos || []).length ? `<div class="aviso amarillo"><b>POS del GLP mayor que lo vendido:</b> ${res.avisosPos.map((a) => `${U.fecha(a.fecha)}: ${U.bs(a.monto)} no cupieron en gasolina ni diésel y se quedaron en el GLP`).join(' · ')}. Revíselo en los ajustes.</div>` : ''}
       <h3>Venta por día y producto</h3>
       <div class="tabla-scroll">${U.tabla([
         { t: 'Fecha', f: (x) => U.fecha(x.dia) }, { t: 'Producto', f: (x) => G(x.g) },
         { t: 'Litros (metters)', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros, 3)) },
         { t: 'Sin cobro', num: 1, f: (x) => (x.t.glp ? '—' : U.num(x.t.litros - x.t.neto, 3)) },
         { t: 'Vendido', num: 1, f: (x) => vol(x.t) }, { t: 'Precio', num: 1, f: (x) => U.bs(x.t.precioNac) },
-        { t: 'Precio nacional', num: 1, f: (x) => U.bs(x.t.nacional) }, { t: 'Diferencial', num: 1, f: (x) => U.bs(x.t.diferencial) }, { t: 'POS', num: 1, f: (x) => U.bs(x.t.pos) },
-        { t: 'A depositar', num: 1, f: (x) => '<b>' + U.bs(Math.max(0, C.r2(x.t.nacional - x.t.pos))) + '</b>' },
-      ], filasDia, { pie: ['Total', '', '', '', '', '', U.bs(res.totales.nacional), U.bs(res.totales.diferencial), U.bs(res.totales.pos), U.bs(Math.max(0, C.r2(res.totales.nacional - res.totales.pos)))] })}</div>
-      <p class="ayuda">Salidas sin cobro: vales, consumo propio, calibración y muestras anotadas en los arqueos. Monto a depositar = precio nacional − POS de ese producto y día. Diferencial = litros vendidos a precio internacional × (precio internacional − precio nacional).</p>
+        { t: 'Despachado (Bs)', num: 1, f: (x) => U.bs(venta(x.t)) }, { t: 'Diferencial', num: 1, f: (x) => U.bs(x.t.diferencial) }, { t: 'POS', num: 1, f: (x) => U.bs(posF(x.t)) + notaPos(x.t) },
+        { t: 'A depositar', num: 1, f: (x) => '<b>' + U.bs(aDep(x.t)) + '</b>' },
+      ], filasDia, { pie: ['Total', '', '', '', '', '', U.bs(tv), U.bs(res.totales.diferencial), U.bs(tp), U.bs(ta)] })}</div>
+      <p class="ayuda">Salidas sin cobro: vales, consumo propio, calibración y muestras anotadas en los arqueos. Despachado = vendido × precio nacional. Monto a depositar = despachado − POS de ese producto y día. El POS cobrado en GLP se pasa a gasolina (y si no alcanza, a diésel) sin superar lo vendido. Diferencial = litros vendidos a precio internacional × (precio internacional − precio nacional).</p>
       <h3>Cuentas bancarias</h3>
       <div class="cuentas">${res.cuentas.map((c) => `<div class="cuenta"><h4>${U.esc(c.nombre)} <small>N.º ${U.esc(c.numero)}</small></h4>
         ${U.tabla([{ t: 'N.º', f: (f) => f._n }, { t: 'Fecha', f: (f) => U.fecha(f.fecha) }, { t: 'Producto', f: (f) => G(f.grupo) }, { t: 'Monto', num: 1, f: (f) => U.bs(f.monto) + (f.ajustado ? ' <span class="etiqueta amarillo">ajustado</span>' : '') }], c.filas.map((f, i) => ({ ...f, _n: i + 1 })), { pie: ['', '', 'Total cuenta', U.bs(c.total)] })}</div>`).join('') || '<p class="ayuda">Ninguna cuenta configurada recibe estos productos (Configuración → Cuentas).</p>'}</div>
@@ -267,11 +277,13 @@
         <div class="grilla-cortes">${base.denominaciones.map((d) => `<label class="corte-item"><span>Bs ${d.denom % 1 ? d.denom.toFixed(2) : d.denom}</span><input type="number" min="0" step="1" data-aj="cortes" data-k="${d.denom}" placeholder="0"></label>`).join('')}</div>
       </details>
       <details class="tarjeta" id="ajustes">
-        <summary><b>Ajustes manuales (opcional)</b> <span class="ayuda">— corrige el monto a precio nacional o el diferencial de un día</span></summary>
-        <p class="ayuda">Deje en blanco lo que no quiera cambiar. Si ajusta algo, al crear el depósito se pedirá el motivo y quedará en la auditoría.</p>
-        <div class="tabla-scroll"><table class="tabla"><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Precio nacional calculado</th><th>Corregido</th><th class="num">Diferencial calculado</th><th>Corregido</th></tr></thead><tbody>
+        <summary><b>Ajustes manuales (opcional)</b> <span class="ayuda">— corrige el despachado, el POS o el diferencial de un día</span></summary>
+        <p class="ayuda">Deje en blanco lo que no quiera cambiar. A depositar = despachado − POS. Si ajusta algo, al crear el depósito se pedirá el motivo y quedará en la auditoría.</p>
+        <div class="tabla-scroll"><table class="tabla tabla-ajustes"><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Despachado calculado</th><th>Corregido</th><th class="num">POS calculado</th><th>Corregido</th><th class="num">A depositar</th><th class="num">Diferencial calculado</th><th>Corregido</th></tr></thead><tbody>
         ${filasAj.map((f) => `<tr><td>${U.fecha(f.dia)}</td><td>${S.GRUPOS_DEPOSITO[f.g] || f.g}</td>
           <td class="num">${U.bs(f.t.nacional)}</td><td>${enNacional(f.g) ? `<input type="number" step="0.01" min="0" data-aj="venta" data-k="${f.dia}|${f.g}" placeholder="${f.t.nacional.toFixed(2)}">` : '—'}</td>
+          <td class="num" data-pos-calc="${f.dia}|${f.g}">${U.bs(f.t.posCalculado)}</td><td>${enNacional(f.g) ? `<input type="number" step="0.01" min="0" data-aj="pos" data-k="${f.dia}|${f.g}" placeholder="${f.t.posCalculado.toFixed(2)}">` : '—'}</td>
+          <td class="num" data-adep="${f.dia}|${f.g}">${enNacional(f.g) ? U.bs(f.t.aDepositar) : '—'}</td>
           <td class="num">${enDiferencial(f.g) ? U.bs(f.t.diferencial) : '—'}</td><td>${enDiferencial(f.g) ? `<input type="number" step="0.01" min="0" data-aj="diferencial" data-k="${f.dia}|${f.g}" placeholder="${f.t.diferencial.toFixed(2)}">` : '—'}</td></tr>`).join('')}
         </tbody></table></div>
         <div class="acciones"><button type="button" id="aj-limpiar">Quitar ajustes</button></div>
@@ -281,14 +293,23 @@
         <div class="acciones"><button class="primario" id="crear" ${ocup.length ? 'disabled' : ''}>Crear depósito</button></div></section>` : '<div class="vacio">No hay arqueos enviados en ese período.</div>'}`;
     if (!info.usados.length) return;
     const leerAjustes = () => {
-      const aj = { venta: {}, diferencial: {}, cortes: {} };
+      const aj = { venta: {}, pos: {}, diferencial: {}, cortes: {} };
       U.$$('[data-aj]', zona).forEach((el) => { if (el.value !== '') aj[el.dataset.aj][el.dataset.k] = el.value; });
       return aj;
     };
     let res = base;
-    const pintar = () => { res = calc(leerAjustes()); U.$('#cons', zona).innerHTML = htmlMetters(res); };
+    const pintar = () => {
+      res = calc(leerAjustes()); U.$('#cons', zona).innerHTML = htmlMetters(res);
+      // El POS calculado puede cambiar si se corrige el despachado (tope del POS del GLP)
+      res.dias.forEach((dia) => Object.entries(res.porDia[dia]).forEach(([g, t]) => {
+        const k = dia + '|' + g;
+        const pc = zona.querySelector(`[data-pos-calc="${k}"]`); if (pc) pc.textContent = U.bs(t.posCalculado);
+        const ip = zona.querySelector(`[data-aj="pos"][data-k="${k}"]`); if (ip) ip.placeholder = t.posCalculado.toFixed(2);
+        const ad = zona.querySelector(`[data-adep="${k}"]`); if (ad && ad.textContent !== '—') ad.textContent = U.bs(t.aDepositar);
+      }));
+    };
     zona.addEventListener('input', (e) => { if (e.target.dataset.aj) pintar(); });
-    U.$('#aj-limpiar', zona).onclick = () => { U.$$('[data-aj="venta"],[data-aj="diferencial"]', zona).forEach((el) => (el.value = '')); pintar(); };
+    U.$('#aj-limpiar', zona).onclick = () => { U.$$('[data-aj="venta"],[data-aj="pos"],[data-aj="diferencial"]', zona).forEach((el) => (el.value = '')); pintar(); };
     pintar();
     const b = U.$('#crear', zona);
     b.onclick = async () => {

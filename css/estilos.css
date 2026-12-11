@@ -466,3 +466,4 @@ a.aviso-derivado { font-weight: 600; }
 section.aviso-derivado p { margin: 6px 0; }
 .nota-derivacion { margin-top: 4px; font-size: .82rem; color: #5b21b6; background: #f5f0ff; border-radius: 6px; padding: 3px 6px; }
 .nota-derivacion.salida { color: var(--suave); background: #f1f4f8; }
+.tabla-ajustes input{min-width:7.5rem}

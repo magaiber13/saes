@@ -158,5 +158,35 @@ igual('Libro de ventas: diésel del 01/11', lv.dias.find((d) => d.fecha === '202
 igual('Libro de ventas: anuladas', lv.anuladas, 1);
 igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
 
+// Caso 12: depósito por metters — POS del GLP pasa a gasolina y luego a diésel, sin superar lo vendido (2026-12-11)
+{
+  const pg = { ...ge1, grupo_deposito: 'gasolina', grupo_precio: 'ge', dispensadores: [{ id: 'GE1', mangueras: ['A'] }] };
+  const pd = { ...diesel, grupo_deposito: 'diesel', grupo_precio: 'diesel', dispensadores: [{ id: 'D1', mangueras: ['A'] }] };
+  const pl = { ...glp, grupo_deposito: 'glp', grupo_precio: 'glp' };
+  const precios = { ge: { nac: 10, intl: 10 }, diesel: { nac: 20, intl: 20 }, glp: { nac: 22.5 } };
+  const arq = (producto_id, datos, pos) => ({ fecha: '2026-12-01', turno: 'Mañana', turno_orden: 0, producto_id, datos, pos });
+  const lista = [
+    arq('ge1', { mangueras: [{ disp: 'GE1', lado: 'A', ini: '0', fin: '10' }] }, 30),        // vende Bs 100, POS 30
+    arq('diesel', { mangueras: [{ disp: 'D1', lado: 'A', ini: '0', fin: '10' }] }, 0),      // vende Bs 200
+    arq('glp', { glp: { stock: '100', iniLlenas: '10', iniVacias: '90', recep: '0', finLlenas: '0', finVacias: '100' } }, 150), // 10 garrafas = 225, POS 150
+  ];
+  const ctas = [{ clave: 'l', nombre: 'L', numero: '1', tipo: 'nacional', productos: ['diesel', 'gasolina', 'glp'] }];
+  const dep = C.depositoMetters(lista, [pg, pd, pl], ctas, (g) => precios[g]);
+  const t = dep.porDia['2026-12-01'];
+  igual('Depósito: POS de gasolina = propio + GLP hasta lo vendido', t.gasolina.posFinal, 100);
+  igual('Depósito: resto del POS del GLP va a diésel', t.diesel.posFinal, 80);
+  igual('Depósito: el GLP no resta su POS', t.glp.posFinal, 0);
+  igual('Depósito: a depositar GLP = garrafas × precio', t.glp.aDepositar, 225);
+  igual('Depósito: total a depositar = despachado − POS', dep.totalDepositar, 0 + 120 + 225);
+  const dep2 = C.depositoMetters(lista, [pg, pd, pl], ctas, (g) => precios[g], { venta: { '2026-12-01|diesel': '250' }, pos: { '2026-12-01|gasolina': '40' } });
+  const t2 = dep2.porDia['2026-12-01'];
+  igual('Depósito: despachado corregido a mano', t2.diesel.aDepositar, 250 - 80);
+  igual('Depósito: POS corregido a mano', t2.gasolina.aDepositar, 60);
+  verdad('Depósito: con ajustes queda marcado', dep2.hayAjustes);
+  const dep3 = C.depositoMetters([lista[0], { ...lista[2], pos: 500 }], [pg, pd, pl], ctas, (g) => precios[g]);
+  igual('Depósito: POS del GLP que no cabe vuelve al GLP', dep3.porDia['2026-12-01'].glp.posFinal, 430);
+  verdad('Depósito: avisa POS del GLP mayor que lo vendido', dep3.avisosPos.length === 1);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
