@@ -23,7 +23,7 @@
     const puedeDerivar = (f) => f.estado === 'pendiente' && saldo(f) > 0.005 && (gestor || f.operador_id === yoId);
     const recibidas = filas.filter((f) => f.origen === 'derivacion' && f.operador_id === yoId && f.estado === 'pendiente');
     const porOp = {};
-    filas.forEach((f) => { const o = (porOp[f.operador_nombre] = porOp[f.operador_nombre] || { n: 0, monto: 0, saldo: 0, id: f.operador_id }); o.n++; o.monto += C.n(f.monto) - C.n(f.derivado); o.saldo += saldo(f); });
+    filas.forEach((f) => { if (f.estado === 'anulado') return; const o = (porOp[f.operador_nombre] = porOp[f.operador_nombre] || { n: 0, monto: 0, saldo: 0, id: f.operador_id }); o.n++; o.monto += C.n(f.monto) - C.n(f.derivado); o.saldo += saldo(f); });
     const detalle = (f) => {
       let h = f.producto_id ? U.esc(NP(f.producto_id)) : '<i>Registrado en depósito</i>';
       if (f.nota) h += `<br><small>${U.esc(f.nota)}</small>`;

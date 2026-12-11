@@ -73,6 +73,19 @@
         return;
       }
     }
+    // Corrección del administrador en un arqueo ya revisado (igual que la migración 2026-12-11)
+    const revisados = ['aprobado', 'faltante_pendiente'];
+    if (r === 'administrador' && revisados.includes(antes.estado) && revisados.includes(nueva.estado) && !antes.deposito_id) {
+      if (!/^Corrección del administrador: ./.test(nueva.motivo_cambio || '')) throw new Error('Indica el motivo de la corrección');
+      const editables = ['fecha', 'turno', 'turno_orden', 'datos', 'calculo', 'esperado', 'efectivo', 'pos', 'diferencia', 'monto_nac', 'diferencial', 'volumen', 'estado', 'resultado', 'updated_at', 'motivo_cambio'];
+      const resto = (d) => sin(d || {}, ['mangueras', 'glp']);
+      if (sin(nueva, editables) !== sin(antes, editables) || resto(nueva.datos) !== resto(antes.datos)) throw new Error('El administrador solo puede corregir la fecha, el turno y las lecturas');
+      const hayFaltante = S.calc.clasificar(nueva.diferencia) === 'faltante';
+      if (nueva.estado === 'aprobado' && hayFaltante) throw new Error('Con la corrección hay faltante: el arqueo debe quedar con faltante pendiente');
+      if (nueva.estado === 'faltante_pendiente' && !hayFaltante) throw new Error('Con la corrección ya no hay faltante: el arqueo debe quedar aprobado');
+      nueva.resultado = nueva.estado;
+      return;
+    }
     throw new Error('Cambio no permitido: el arqueo está en estado ' + antes.estado);
   }
 
