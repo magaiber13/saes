@@ -73,6 +73,14 @@
         return;
       }
     }
+    // Corrección del administrador en un arqueo ya revisado (igual que la migración 2026-12-11)
+    if (r === 'administrador' && ['aprobado', 'faltante_pendiente'].includes(antes.estado) && nueva.estado === antes.estado && !antes.deposito_id) {
+      if (!/^Corrección del administrador: ./.test(nueva.motivo_cambio || '')) throw new Error('Indica el motivo de la corrección');
+      const editables = ['fecha', 'turno', 'turno_orden', 'datos', 'calculo', 'esperado', 'efectivo', 'pos', 'diferencia', 'monto_nac', 'diferencial', 'volumen', 'updated_at', 'motivo_cambio'];
+      const resto = (d) => sin(d || {}, ['mangueras', 'glp']);
+      if (sin(nueva, editables) !== sin(antes, editables) || resto(nueva.datos) !== resto(antes.datos)) throw new Error('El administrador solo puede corregir la fecha, el turno y las lecturas');
+      return;
+    }
     throw new Error('Cambio no permitido: el arqueo está en estado ' + antes.estado);
   }
 

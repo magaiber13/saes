@@ -289,10 +289,106 @@
       try { await S.srv.iniciarRevision(a); U.toast('Revisión iniciada. El operador ya no puede modificar el arqueo.'); S.mostrar(); } catch (e) { U.toast(e.message, 'error'); }
     });
     if (S.srv.esAdmin() && faltante && faltante.estado === 'pendiente') boton('Llamada de atención', '', () => S.ir('faltantes'));
+    if (S.srv.esAdmin() && ['aprobado', 'faltante_pendiente'].includes(a.estado) && !a.deposito_id) {
+      const b = boton('Corregir fecha, turno o lecturas', '', () => { b.disabled = true; pintarCorreccion(U.$('#zona-revision', cont), a, prod, faltante, () => (b.disabled = false)); });
+    }
     boton('Imprimir', '', () => window.print());
 
     if (enRevision) pintarRevision(U.$('#zona-revision', cont), a, prod);
   };
+
+  // =============== Corrección del administrador (arqueo ya revisado) ===============
+  // Solo fecha, turno y lecturas. Efectivo, POS, precios y estado no cambian.
+  function pintarCorreccion(zona, a, prod, faltante, alCerrar) {
+    const d = U.copia(a.datos || {});
+    const turnos = S.cat.estacion.turnos || ['Mañana', 'Tarde', 'Noche'];
+    if (!turnos.includes(a.turno)) turnos.push(a.turno);
+    const glp = prod.tipo === 'glp';
+    const mangs = d.mangueras || [];
+    const disps = [...new Set(mangs.map((m) => m.disp))];
+    const g = d.glp || {};
+    const inp = (attr, v) => `<input type="text" inputmode="decimal" autocomplete="off" ${attr} value="${U.esc(v == null ? '' : v)}">`;
+    zona.innerHTML = `
+      <section class="tarjeta revision" id="correccion-admin">
+        <h2>Corregir arqueo (administrador)</h2>
+        <p class="ayuda">Para arreglar un arqueo ya revisado: fecha o turno equivocados, lecturas mal escritas o lados A/B al revés. El efectivo, el POS y los precios no cambian. El motivo queda en el historial de cambios.</p>
+        <div class="fila-campos">
+          <label class="campo"><span>Fecha del arqueo</span><input type="date" id="co-fecha" value="${U.esc(a.fecha)}" max="${U.sumarDias(U.hoy(), 1)}"></label>
+          <label class="campo"><span>Turno</span><select id="co-turno">${turnos.map((t) => `<option ${t === a.turno ? 'selected' : ''}>${U.esc(t)}</option>`).join('')}</select></label>
+        </div>
+        ${glp ? `<div class="fila-campos">
+            <label class="campo"><span>Inicial llenas</span>${inp('data-g="iniLlenas"', g.iniLlenas)}</label>
+            <label class="campo"><span>Inicial vacías</span>${inp('data-g="iniVacias"', g.iniVacias)}</label>
+            <label class="campo"><span>Recepcionadas</span>${inp('data-g="recep"', g.recep)}</label>
+            <label class="campo"><span>Final llenas</span>${inp('data-g="finLlenas"', g.finLlenas)}</label>
+            <label class="campo"><span>Final vacías</span>${inp('data-g="finVacias"', g.finVacias)}</label>
+          </div>`
+        : disps.map((dp) => `<div class="dispensador"><div class="dispensador-titulo">Dispensador ${U.esc(dp)}
+            ${mangs.filter((m) => m.disp === dp).length === 2 ? `<button type="button" class="pequeño" data-intercambiar="${U.esc(dp)}">Intercambiar lados ⇄</button>` : ''}</div>
+            <div class="fila-campos">${mangs.map((m, i) => (m.disp !== dp ? '' : `
+              <label class="campo"><span>Lado ${U.esc(m.lado)} · inicial</span>${inp(`data-i="${i}" data-k="ini"`, m.ini)}</label>
+              <label class="campo"><span>Lado ${U.esc(m.lado)} · final</span>${inp(`data-i="${i}" data-k="fin"`, m.fin)}</label>`)).join('')}</div></div>`).join('')}
+        <div id="co-comparar"></div>
+        <label class="campo"><span>Motivo de la corrección (obligatorio)</span><textarea id="co-motivo" rows="2" placeholder="Ej: el arqueo era del turno Tarde y los lados A/B estaban al revés"></textarea></label>
+        <div class="aviso rojo" id="co-error" hidden></div>
+        <div class="acciones"><button type="button" id="co-cancelar">Cancelar</button><button type="button" class="primario" id="co-guardar">Guardar corrección</button></div>
+      </section>`;
+    const $ = (s) => zona.querySelector(s);
+    const val = (el) => String(el.value).trim().replace(',', '.');
+    const leer = () => {
+      const nd = U.copia(d);
+      if (glp) { nd.glp = { ...(nd.glp || {}) }; zona.querySelectorAll('[data-g]').forEach((el) => (nd.glp[el.dataset.g] = val(el))); }
+      else { nd.mangueras = mangs.map((m) => ({ ...m })); zona.querySelectorAll('[data-i]').forEach((el) => (nd.mangueras[+el.dataset.i][el.dataset.k] = val(el))); }
+      return nd;
+    };
+    const antes = a.calculo || C.calcular(prod, a.datos || {}, a.precios);
+    const comparar = () => {
+      const r = C.calcular(prod, leer(), a.precios);
+      const u = glp ? 'garrafas' : prod.unidad;
+      const cant = (x) => (glp ? U.entero((x.glp || {}).vendidas) : U.num(x.neto, 3));
+      const malas = glp ? [] : (r.mangueras || []).filter((m) => m.invalida);
+      const cambiaDif = Math.abs(C.n(r.diferencia) - C.n(a.diferencia)) > 0.005;
+      $('#co-comparar').innerHTML = `<table class="tabla"><thead><tr><th></th><th class="num">Antes</th><th class="num">Después</th></tr></thead><tbody>
+          <tr><td>Vendido (${U.esc(u)})</td><td class="num">${cant(antes)}</td><td class="num">${cant(r)}</td></tr>
+          <tr><td>Esperado</td><td class="num">${U.bs(a.esperado)}</td><td class="num">${U.bs(r.esperado)}</td></tr>
+          <tr><td>Resultado</td><td class="num">${U.difTxt(a.diferencia)}</td><td class="num">${U.difTxt(r.diferencia)}</td></tr></tbody></table>
+        ${malas.length ? `<div class="aviso rojo">La lectura final es menor que la inicial en: ${malas.map((m) => U.esc(m.disp + ' ' + m.lado)).join(', ')}.</div>` : ''}
+        ${cambiaDif ? `<div class="aviso amarillo">⚠️ La diferencia del arqueo cambia. ${faltante ? 'El estado y el faltante registrado no cambian solos: ajusta el faltante en <b>Historial de faltantes</b> si corresponde.' : 'El estado del arqueo no cambia solo: si ahora hay faltante, regularízalo con el operador.'}</div>` : ''}`;
+      return { r, malas };
+    };
+    zona.addEventListener('input', comparar);
+    zona.querySelectorAll('[data-intercambiar]').forEach((b) => (b.onclick = () => {
+      const filas = mangs.map((m, i) => i).filter((i) => mangs[i].disp === b.dataset.intercambiar);
+      const [x, y] = filas;
+      ['ini', 'fin'].forEach((k) => {
+        const ex = zona.querySelector(`[data-i="${x}"][data-k="${k}"]`), ey = zona.querySelector(`[data-i="${y}"][data-k="${k}"]`);
+        [ex.value, ey.value] = [ey.value, ex.value];
+      });
+      comparar();
+    }));
+    comparar();
+    $('#co-cancelar').onclick = () => { zona.innerHTML = ''; if (alCerrar) alCerrar(); };
+    $('#co-guardar').onclick = async () => {
+      const err = $('#co-error'); err.hidden = true;
+      const fecha = $('#co-fecha').value, turno = $('#co-turno').value, motivo = $('#co-motivo').value.trim();
+      const datos = leer();
+      const { r, malas } = comparar();
+      const problemas = [!fecha && 'Indica la fecha.', !motivo && 'Escribe el motivo de la corrección.', malas.length && 'Hay lecturas finales menores que las iniciales.'].filter(Boolean);
+      const igual = fecha === a.fecha && turno === a.turno && JSON.stringify(datos) === JSON.stringify(a.datos || {});
+      if (igual) problemas.push('No cambiaste nada.');
+      if (problemas.length) { err.innerHTML = problemas.map(U.esc).join('<br>'); err.hidden = false; return; }
+      const cambios = [fecha !== a.fecha && `Fecha: ${U.fecha(a.fecha)} → <b>${U.fecha(fecha)}</b>`, turno !== a.turno && `Turno: ${U.esc(a.turno)} → <b>${U.esc(turno)}</b>`,
+        JSON.stringify(datos) !== JSON.stringify(a.datos || {}) && `Lecturas corregidas · esperado ${U.bs(a.esperado)} → <b>${U.bs(r.esperado)}</b>`].filter(Boolean);
+      if (!(await U.confirmar('Guardar corrección', cambios.join('<br>') + '<br><br>Motivo: ' + U.esc(motivo), 'Guardar corrección', 'primario'))) return;
+      $('#co-guardar').disabled = true;
+      try {
+        await S.srv.corregirArqueoAdmin(a, { fecha, turno, datos, motivo });
+        U.toast('Arqueo corregido. El cambio quedó en el historial.');
+        S.mostrar();
+      } catch (e) { err.textContent = e.message; err.hidden = false; $('#co-guardar').disabled = false; }
+    };
+    zona.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   function pintarRevision(zona, a, prod) {
     zona.innerHTML = `
