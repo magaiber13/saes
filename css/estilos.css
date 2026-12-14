@@ -467,3 +467,12 @@ section.aviso-derivado p { margin: 6px 0; }
 .nota-derivacion { margin-top: 4px; font-size: .82rem; color: #5b21b6; background: #f5f0ff; border-radius: 6px; padding: 3px 6px; }
 .nota-derivacion.salida { color: var(--suave); background: #f1f4f8; }
 .tabla-ajustes input{min-width:7.5rem}
+/* Depósito editable (2026-12-14) */
+.tabla-deposito .celda-edit{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px}
+.tabla-deposito .celda-edit input{width:8.5rem;text-align:right}
+.tabla-deposito .celda-edit .volver{display:none;padding:2px 7px}
+.tabla-deposito .celda-edit small{flex-basis:100%;text-align:right;color:var(--suave);font-size:.75rem}
+.tabla-deposito .celda-edit.ajustado input{background:#fef3c7;border-color:var(--amarillo)}
+.tabla-deposito .celda-edit.ajustado .volver{display:inline-block}
+.tabla-falt input{width:100%} .tabla-falt td.num input{width:8.5rem;text-align:right}
+.txt-morado{color:var(--morado)}

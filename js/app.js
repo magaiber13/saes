@@ -60,6 +60,7 @@
     { re: /^llamada\/(.+)$/, v: 'llamada' },
     { re: /^depositos$/, v: 'depositos', roles: ['supervisor', 'administrador'] },
     { re: /^deposito\/nuevo$/, v: 'depositoNuevo', roles: ['supervisor', 'administrador'] },
+    { re: /^deposito\/(.+)\/editar$/, v: 'depositoEditar', roles: ['supervisor', 'administrador'] },
     { re: /^deposito\/(.+)$/, v: 'deposito', roles: ['supervisor', 'administrador'] },
     { re: /^cierres$/, v: 'cierres', roles: ['supervisor', 'administrador'] },
     { re: /^consolidado$/, v: 'consolidado', roles: ['supervisor', 'administrador'] },
