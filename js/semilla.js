@@ -115,6 +115,21 @@
   };
   S.USUARIOS_DEMO = USUARIOS;
 
+  // Faltas de la cláusula de faltas y sanciones del contrato (texto genérico, editable por el administrador)
+  const FALTAS = [
+    ['No usar ropa de trabajo ni equipos de protección personal', 'leve'],
+    ['No atender ni tratar adecuadamente al cliente según el Protocolo de Atención al Cliente', 'leve'],
+    ['Faltar el respeto a personal de YPFB o compañeros, o incumplir instrucciones superiores', 'leve'],
+    ['Faltante de efectivo en su arqueo diario', 'grave'],
+    ['Venta de combustibles sin emisión de factura', 'grave'],
+    ['Cargar a vehículos sin B-SISA', 'grave'],
+    ['Venta mayor a lo permitido (120 L, o 50 L en frontera o zona de riesgo) sin autorización', 'grave'],
+    ['Transgredir las normas de cero alcohol y drogas', 'grave'],
+    ['Tres llamadas de atención por faltas leves', 'grave'],
+    ['Abandono de funciones en horario de trabajo', 'grave'],
+    ['Cobros o movimientos irregulares en las actividades asignadas', 'grave'],
+  ];
+
   // Tablas agregadas en la migración 2026-12-07 (estaciones, historial de precios, cierre diario, libro de ventas).
   // También completa los datos de demostración guardados con una versión anterior. Devuelve true si cambió algo.
   S.completarDemo = function (db) {
@@ -128,6 +143,22 @@
     if (!db.cierres_diarios) { db.cierres_diarios = []; cambio = true; }
     if (!db.ventas_facturadas) { db.ventas_facturadas = []; cambio = true; }
     if (!db.vales) { db.vales = []; cambio = true; }
+    // Desempeño de operadores (migración 2026-12-15)
+    for (const t of ['contratos', 'contratos_operador', 'memorandums', 'asistencia_novedades', 'desempeno_cierres']) if (!db[t]) { db[t] = []; cambio = true; }
+    if (!db.faltas_catalogo) {
+      db.faltas_catalogo = FALTAS.map(([texto, nivel], i) => ({ id: U.uuid(), estacion_id: 1, texto, nivel, activo: true, orden: i + 1, created_at: ahora, updated_at: ahora }));
+      cambio = true;
+    }
+    if (!db.desempeno_config) { db.desempeno_config = [{ id: 1, estacion_id: 1, config: U.copia(S.desempeno.DEFAULT_CONFIG), created_at: ahora, updated_at: ahora }]; cambio = true; }
+    if (!db.contratos.length) {
+      // Contrato de ejemplo con los operadores de demostración, desde hace dos meses
+      const c = { id: U.uuid(), estacion_id: 1, nombre: 'Contrato ' + U.hoy().slice(0, 4), fecha_fin: U.hoy().slice(0, 4) + '-12-31', estado: 'vigente', created_at: ahora, updated_at: ahora };
+      db.contratos.push(c);
+      const inicio = U.sumarDias(U.hoy(), -60);
+      (db.perfiles || []).filter((p) => p.rol === 'operador').forEach((p) => db.contratos_operador.push({ id: U.uuid(), estacion_id: 1, contrato_id: c.id, operador_id: p.id, fecha_inicio: inicio, created_at: ahora, updated_at: ahora }));
+      cambio = true;
+    }
+    (db.arqueos || []).forEach((a) => { if (a.devoluciones == null) { a.devoluciones = 0; a.correcciones = 0; cambio = true; } });
     return cambio;
   };
 })();
