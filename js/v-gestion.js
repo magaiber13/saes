@@ -280,9 +280,10 @@
     const base = calc({ venta: guard.venta, diferencial: guard.diferencial, pos: guard.pos });
     const enNacional = (g) => ctas.some((c) => c.tipo !== 'diferencial' && (c.productos || []).includes(g));
     const enDiferencial = (g) => ctas.some((c) => c.tipo === 'diferencial' && (c.productos || []).includes(g));
-    let faltantes = dep
-      ? (Array.isArray(guard.faltantes) ? guard.faltantes : ((dep.resumen && dep.resumen.faltantesDep) || []))
-      : info.faltantesPendientes.map((f) => ({ operador_id: f.operador_id, operador: f.operador, monto: f.monto }));
+    // Depósito nuevo, o guardado antes de tener lista de faltantes: se trae el saldo pendiente del SAES
+    let faltantes = dep && Array.isArray(guard.faltantes) ? guard.faltantes
+      : dep && dep.resumen && Array.isArray(dep.resumen.faltantesDep) ? dep.resumen.faltantesDep
+        : info.faltantesPendientes.map((f) => ({ operador_id: f.operador_id, operador: f.operador, monto: f.monto }));
     faltantes = faltantes.map((f) => ({ operador_id: f.operador_id || null, operador: f.operador || '', monto: f.monto }));
     const ocup = Object.keys(info.ocupados);
     const inp = (tipo, f, valor) => `<div class="celda-edit"><input type="number" step="0.01" min="0" data-aj="${tipo}" data-k="${f.dia}|${f.g}" value="${C.r2(valor).toFixed(2)}"${f.ajustado[tipo] ? ' data-tocado="1"' : ''}><button type="button" class="pequeño volver" data-volver="${tipo}|${f.dia}|${f.g}" title="Volver al valor calculado">↺</button><small data-calc="${tipo}|${f.dia}|${f.g}"></small></div>`;
