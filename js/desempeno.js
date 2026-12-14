@@ -102,7 +102,7 @@
     const pct = (a, b) => (b ? (100 * a) / b : 0);
     const valores = {
       faltantes_frec: [pct(conFaltante.length, N), `${conFaltante.length} de ${N} arqueos con faltante`],
-      faltantes_monto: [esperado ? (montoFalt / esperado) * 10000 : 0, `Bs ${r2(montoFalt).toFixed(2)} de faltante`],
+      faltantes_monto: [esperado ? (montoFalt / esperado) * 10000 : 0, `Bs ${r2(montoFalt).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} de faltante`],
       devoluciones: [pct(devueltos, N), `${devueltos} de ${N} arqueos devueltos o corregidos`],
       fuera_plazo: [pct(tarde, conPlazo.length), `${tarde} de ${conPlazo.length} arqueos fuera de plazo`],
       asistencia: [meses.size ? (atrasos + faltas * n(cfg.falta_equivale)) / meses.size : 0, `${atrasos} atraso(s) y ${faltas} falta(s) en ${meses.size} mes(es)`],

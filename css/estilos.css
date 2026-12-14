@@ -467,3 +467,10 @@ section.aviso-derivado p { margin: 6px 0; }
 .nota-derivacion { margin-top: 4px; font-size: .82rem; color: #5b21b6; background: #f5f0ff; border-radius: 6px; padding: 3px 6px; }
 .nota-derivacion.salida { color: var(--suave); background: #f1f4f8; }
 .tabla-ajustes input{min-width:7.5rem}
+
+/* ---------- Desempeño de operadores ---------- */
+.des-fila { grid-template-columns: minmax(150px, 230px) 1fr 60px; row-gap: 2px; }
+.des-fila small { grid-column: 1 / -1; margin: 0 0 6px; }
+.des-verde i { background: #2e9e5b; } .des-amarillo i { background: #d99a1e; } .des-rojo i { background: #d9534f; }
+.memo-texto { white-space: normal; text-align: justify; margin: 18px 0; }
+@media (max-width: 700px) { .des-fila { grid-template-columns: 1fr 50px; } .des-fila .barra-graf { grid-column: 1 / -1; grid-row: 2; } }
