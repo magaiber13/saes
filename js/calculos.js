@@ -407,6 +407,25 @@
   }
 
 
+  /* Orden de los productos en la tabla del depósito, como la hoja PA IMPRIMIR de Magaiber */
+  const ORDEN_DEPOSITO = ['glp', 'diesel', 'gasolina', 'gnv'];
+  S.ORDEN_DEPOSITO = ORDEN_DEPOSITO;
+
+  /* Saldo pendiente de faltantes por operador (para el cuadre del depósito): solo estado 'pendiente',
+     saldo = monto − pagado − derivado, agrupado por operador y ordenado por nombre. */
+  function faltantesPorOperador(faltantes) {
+    const por = {};
+    (faltantes || []).forEach((f) => {
+      if (f.estado !== 'pendiente') return;
+      const saldo = r2(n(f.monto) - n(f.pagado) - n(f.derivado));
+      if (saldo <= 0.005) return;
+      const k = f.operador_id || f.operador_nombre || '?';
+      const x = (por[k] = por[k] || { operador_id: f.operador_id || null, operador: f.operador_nombre || '', monto: 0 });
+      x.monto = r2(x.monto + saldo);
+    });
+    return Object.values(por).sort((a, b) => a.operador.localeCompare(b.operador, 'es'));
+  }
+
   /* ===================== Depósito por metters (pedido de Magaiber, 2026-12-10) =====================
      El monto sale de los metters inicial y final de cada día (estén o no revisados los arqueos),
      (litros − vales − consumo − calibración − muestras) × precio nacional, sin redondeo, menos el POS de
@@ -555,6 +574,19 @@
     const totalDenoms = r2(denominaciones.reduce((s, d) => s + d.importe, 0));
     const tot = (k) => r2(Object.values(porGrupo).reduce((s, x) => s + x[k], 0));
     const totalDepositar = r2(cuentasOut.reduce((s, c) => s + c.total, 0));
+    // Filas en el orden de la hoja PA IMPRIMIR: por día y luego GLP, diésel, gasolina, GNV (2026-12-14)
+    const pos = (g) => { const i = ORDEN_DEPOSITO.indexOf(g); return i < 0 ? 99 : i; };
+    const filas = [];
+    dias.forEach((dia) => Object.keys(porDia[dia]).sort((a, b) => pos(a) - pos(b) || a.localeCompare(b)).forEach((g) => {
+      const k = dia + '|' + g;
+      filas.push({ dia, g, t: porDia[dia][g], ajustado: { venta: usado(ajV, k), pos: usado(ajP, k), diferencial: usado(ajD, k) } });
+    }));
+    // Faltantes acumulados por operador que explican la diferencia (Magaiber deposita siempre el total completo)
+    const faltantesDep = (Array.isArray(ajustes.faltantes) ? ajustes.faltantes : [])
+      .map((f) => ({ operador: String(f.operador || '').trim(), operador_id: f.operador_id || null, monto: r2(n(f.monto)), manual: !f.operador_id }))
+      .filter((f) => f.monto > 0.005);
+    const totalFaltantesDep = r2(faltantesDep.reduce((s, f) => s + f.monto, 0));
+    const cuadre = { total: totalDepositar, billetes: totalDenoms, faltantes: totalFaltantesDep, diferencia: r2(totalDenoms + totalFaltantesDep - totalDepositar) };
     return {
       modo: 'metters',
       arqueos: arqueos.length, dias, porDia, porGrupo, avisos,
@@ -563,13 +595,14 @@
       avisosPos, ordenPosGlp,
       totalDepositar,
       denominaciones, totalDenominaciones: totalDenoms,
-      diferenciaDeposito: totalDenoms > 0 ? r2(totalDenoms - totalDepositar) : 0,
+      diferenciaDeposito: totalDenoms > 0 || totalFaltantesDep > 0 ? cuadre.diferencia : 0,
+      filas, faltantesDep, totalFaltantesDep, cuadre,
       hayAjustes: [ajV, ajD, ajP].some((o) => Object.keys(o).some((k) => usado(o, k))),
       ajustes,
     };
   }
 
-  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
     SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);
