@@ -475,5 +475,134 @@
     const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, pago_anticipado: d.pago_anticipado || 0, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
     return db().upsert('ventas_facturadas', filas, ['estacion_id', 'fecha', 'grupo']);
   };
-})();
 
+  // ================= Desempeño de operadores (migración 2026-12-15) =================
+  const D = () => S.desempeno;
+  const soloAdmin = () => { if (!srv.esAdmin()) throw new Error('Solo el administrador puede hacer esto.'); };
+  const motivoObligatorio = (m) => { m = String(m || '').trim(); if (m.length < 3) throw new Error('Escribe el motivo.'); return m; };
+
+  // Configuración: si la migración no se ejecutó o no hay fila, se usan los valores iniciales
+  srv.desempenoConfig = async () => {
+    const filas = await db().listar('desempeno_config', { eq: { id: 1 } }).catch(() => []);
+    const base = U.copia(D().DEFAULT_CONFIG);
+    const c = filas[0] && filas[0].config ? filas[0].config : {};
+    return { ...base, ...c, grupos: { ...base.grupos, ...(c.grupos || {}) }, variables: Object.fromEntries(Object.entries(base.variables).map(([k, v]) => [k, { ...v, ...((c.variables || {})[k] || {}) }])), puntos_nivel: { ...base.puntos_nivel, ...(c.puntos_nivel || {}) } };
+  };
+  srv.guardarDesempenoConfig = async (config, motivo) => {
+    soloAdmin();
+    const m = motivoObligatorio(motivo);
+    const filas = await db().listar('desempeno_config', { eq: { id: 1 } });
+    if (filas.length) return db().actualizar('desempeno_config', 1, { config, motivo_cambio: 'Configuración del desempeño: ' + m });
+    return db().insertar('desempeno_config', { id: 1, estacion_id: 1, config, motivo_cambio: 'Configuración del desempeño: ' + m });
+  };
+
+  // Contratos
+  srv.contratos = () => db().listar('contratos', { orden: [['fecha_fin', 'desc']] });
+  srv.asignaciones = (contratoId) => db().listar('contratos_operador', contratoId ? { eq: { contrato_id: contratoId } } : {});
+  srv.guardarContrato = async ({ id, nombre, fecha_fin }, motivo) => {
+    soloAdmin();
+    nombre = String(nombre || '').trim();
+    if (!nombre) throw new Error('Escribe el nombre del contrato (por ejemplo «Contrato 2027»).');
+    if (!fecha_fin) throw new Error('Indica la fecha de fin.');
+    if (id) return db().actualizar('contratos', id, { nombre, fecha_fin, motivo_cambio: 'Contrato modificado: ' + motivoObligatorio(motivo) });
+    return db().insertar('contratos', { estacion_id: 1, nombre, fecha_fin, estado: 'vigente', motivo_cambio: 'Contrato creado' });
+  };
+  srv.asignarOperador = async (contratoId, operadorId, fechaInicio) => {
+    soloAdmin();
+    if (!fechaInicio) throw new Error('Indica la fecha de inicio.');
+    const ex = (await srv.asignaciones(contratoId)).find((x) => x.operador_id === operadorId);
+    if (ex) return db().actualizar('contratos_operador', ex.id, { fecha_inicio: fechaInicio, motivo_cambio: 'Fecha de inicio modificada' });
+    return db().insertar('contratos_operador', { estacion_id: 1, contrato_id: contratoId, operador_id: operadorId, fecha_inicio: fechaInicio, motivo_cambio: 'Operador agregado al contrato' });
+  };
+
+  // Faltas del contrato
+  srv.faltas = () => db().listar('faltas_catalogo', { orden: [['orden', 'asc']] });
+  srv.guardarFalta = async ({ id, texto, nivel, activo, orden }) => {
+    soloAdmin();
+    texto = String(texto || '').trim();
+    if (!texto) throw new Error('Escribe la falta.');
+    if (!['leve', 'grave'].includes(nivel)) throw new Error('Elige el nivel: leve o grave.');
+    const fila = { texto, nivel, activo: activo !== false, orden: C.n(orden) };
+    if (id) return db().actualizar('faltas_catalogo', id, { ...fila, motivo_cambio: 'Falta modificada' });
+    return db().insertar('faltas_catalogo', { estacion_id: 1, ...fila, motivo_cambio: 'Falta agregada' });
+  };
+
+  // Memorándums
+  srv.memorandums = (operadorId) => db().listar('memorandums', { ...(operadorId ? { eq: { operador_id: operadorId } } : {}), orden: [['fecha', 'desc'], ['codigo', 'desc']] });
+  srv.textoMemorandum = (config, { codigo, operador, falta, fecha, sancion }) => D().llenarPlantilla(config.plantilla_memorandum, {
+    codigo: codigo || '(sin código)', nombre: operador ? operador.nombre : '', cargo: operador ? operador.cargo || '' : '',
+    fecha: U.fecha(fecha), falta: falta ? falta.texto : '', nivel: falta ? falta.nivel : '',
+    sancion: sancion || (falta && falta.nivel === 'grave' ? 'Falta grave: causal de resolución de contrato según la cláusula de faltas y sanciones.' : 'Llamada de atención escrita.'),
+  });
+  srv.guardarMemorandum = async ({ id, operador, falta, fecha, contenido }) => {
+    soloAdmin();
+    if (!operador) throw new Error('Elige el operador.');
+    if (!falta) throw new Error('Elige la falta.');
+    if (!fecha) throw new Error('Indica la fecha.');
+    const fila = { operador_id: operador.id, operador_nombre: operador.nombre, falta_id: falta.id, falta_texto: falta.texto, nivel: falta.nivel, fecha, contenido: contenido || '' };
+    if (id) return db().actualizar('memorandums', id, { ...fila, motivo_cambio: 'Memorándum editado' });
+    const codigo = await srv.nuevoCodigo('memorandums', 'MEM');
+    return db().insertar('memorandums', { estacion_id: 1, codigo, ...fila, contenido: String(fila.contenido).replace('(sin código)', codigo), estado: 'borrador', motivo_cambio: 'Memorándum creado' });
+  };
+  srv.emitirMemorandum = (m) => { soloAdmin(); return db().actualizar('memorandums', m.id, { estado: 'emitido', emitido_por: yo().nombre, motivo_cambio: 'Memorándum emitido' }); };
+
+  // Atrasos y faltas al turno
+  srv.novedades = (operadorId) => db().listar('asistencia_novedades', { ...(operadorId ? { eq: { operador_id: operadorId } } : {}), orden: [['fecha', 'desc']] });
+  srv.registrarNovedad = async ({ operador, fecha, tipo, minutos, nota }) => {
+    soloAdmin();
+    if (!operador) throw new Error('Elige el operador.');
+    if (!fecha) throw new Error('Indica la fecha.');
+    if (!['atraso', 'falta'].includes(tipo)) throw new Error('Elige si es atraso o falta al turno.');
+    return db().insertar('asistencia_novedades', { estacion_id: 1, operador_id: operador.id, operador_nombre: operador.nombre, fecha, tipo, minutos: tipo === 'atraso' ? C.n(minutos) : null, nota: nota || null, registrado_por: yo().nombre, motivo_cambio: tipo === 'atraso' ? 'Atraso registrado' : 'Falta al turno registrada' });
+  };
+
+  // Datos de un operador para el cálculo (RLS / filtro local ya limita al operador lo suyo)
+  async function datosOperador(operadorId) {
+    const [arqueos, faltantes, memorandums, novedades] = await Promise.all([
+      db().listar('arqueos', { eq: { operador_id: operadorId } }),
+      db().listar('faltantes', { eq: { operador_id: operadorId } }),
+      db().listar('memorandums', { eq: { operador_id: operadorId } }),
+      db().listar('asistencia_novedades', { eq: { operador_id: operadorId } }),
+    ]);
+    return { arqueos, faltantes, memorandums, novedades };
+  }
+
+  // Desempeño de un operador en un contrato; mes = 'YYYY-MM' o vacío para todo el contrato
+  srv.desempenoOperador = async (operadorId, contrato, { mes, config } = {}) => {
+    const cfg = config || (await srv.desempenoConfig());
+    const asig = (await srv.asignaciones(contrato.id)).find((x) => x.operador_id === operadorId);
+    if (!asig) return null;
+    const per = D().periodoContrato(contrato, asig, U.hoy());
+    const entrada = { ...(await datosOperador(operadorId)), config: cfg, hoy: U.hoy() };
+    let { desde, hasta } = per;
+    if (mes) { const [y, m] = mes.split('-').map(Number); const fin = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); desde = desde > mes + '-01' ? desde : mes + '-01'; hasta = hasta < fin ? hasta : fin; }
+    const resultado = D().calcular({ ...entrada, desde, hasta });
+    return { periodo: { desde, hasta }, inicio: asig.fecha_inicio, resultado, meses: D().porMes(entrada, per.desde, per.hasta) };
+  };
+
+  // Ranking de un contrato (si ya se cerró, devuelve el ranking congelado)
+  srv.rankingContrato = async (contrato, { mes } = {}) => {
+    if (!mes) {
+      const cierres = await db().listar('desempeno_cierres', { eq: { contrato_id: contrato.id } });
+      if (cierres.length) return { congelado: true, cierre: cierres[0], filas: cierres[0].resultado.filas, config: cierres[0].resultado.config };
+    }
+    const cfg = await srv.desempenoConfig();
+    const [asigs, perfiles] = await Promise.all([srv.asignaciones(contrato.id), db().listar('perfiles')]);
+    const filas = [];
+    for (const a of asigs) {
+      const p = perfiles.find((x) => x.id === a.operador_id);
+      const r = await srv.desempenoOperador(a.operador_id, contrato, { mes, config: cfg });
+      if (r) filas.push({ operador: { id: a.operador_id, nombre: p ? p.nombre : '?', cargo: p ? p.cargo : '' }, inicio: a.fecha_inicio, periodo: r.periodo, resultado: r.resultado });
+    }
+    return { congelado: false, filas: D().ranking(filas), config: cfg };
+  };
+
+  srv.cerrarContrato = async (contrato, motivo) => {
+    soloAdmin();
+    const m = motivoObligatorio(motivo);
+    if (contrato.estado === 'cerrado') throw new Error('El contrato ya está cerrado.');
+    const rk = await srv.rankingContrato(contrato);
+    await db().insertar('desempeno_cierres', { estacion_id: 1, contrato_id: contrato.id, cerrado_por: yo().nombre, resultado: { config: rk.config, filas: rk.filas, fecha: ahora() }, motivo_cambio: 'Ranking congelado: ' + m });
+    return db().actualizar('contratos', contrato.id, { estado: 'cerrado', motivo_cambio: 'Contrato cerrado: ' + m });
+  };
+})();

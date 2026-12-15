@@ -13,6 +13,15 @@
       { ruta: 'arqueos', t: 'Historial de arqueos', roles: TODOS, i: 'lista' },
       { ruta: 'faltantes', t: 'Historial de faltantes', roles: TODOS, i: 'alerta' },
       { ruta: 'llamadas', t: 'Llamadas de atención', roles: TODOS, i: 'sobre' },
+      { ruta: 'desempeno', t: 'Mi desempeño', roles: ['operador'], i: 'estrella' },
+      { ruta: 'memorandums', t: 'Memorándums', roles: ['operador'], i: 'sobre' },
+    ] },
+    { g: 'personal', t: 'Personal', i: 'usuarios', items: [
+      { ruta: 'desempeno/ranking', t: 'Desempeño de operadores', roles: GEST, i: 'estrella' },
+      { ruta: 'memorandums', t: 'Memorándums', roles: GEST, i: 'sobre' },
+      { ruta: 'asistencia', t: 'Atrasos y faltas al turno', roles: GEST, i: 'reloj' },
+      { ruta: 'contratos', t: 'Contratos', roles: ADM, i: 'libro' },
+      { ruta: 'desempeno/config', t: 'Metas y pesos', roles: ADM, i: 'engranaje' },
     ] },
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
       { ruta: 'cierres', t: 'Arqueo general diario (cargar el día)', roles: GEST, i: 'tabla' },
@@ -44,6 +53,7 @@
     lupa: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>', engranaje: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
     usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>', libro: '<path d="M4 4h10a4 4 0 014 4v12H8a4 4 0 01-4-4z"/><path d="M8 4v12"/>',
     flecha: '<path d="M15 6l-6 6 6 6"/>',
+    estrella: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>', reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   };
   const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n] || ''}</svg>`;
 
@@ -70,6 +80,14 @@
     { re: /^usuarios$/, v: 'usuarios', roles: ['administrador'] },
     { re: /^auditoria$/, v: 'auditoria', roles: ['administrador'] },
     { re: /^configuracion$/, v: 'configuracion', roles: ['administrador'] },
+    { re: /^desempeno$/, v: 'miDesempeno' },
+    { re: /^desempeno\/ranking$/, v: 'desempenoRanking', roles: ['supervisor', 'administrador'] },
+    { re: /^desempeno\/operador\/(.+)$/, v: 'desempenoOperador', roles: ['supervisor', 'administrador'] },
+    { re: /^desempeno\/config$/, v: 'desempenoConfig', roles: ['administrador'] },
+    { re: /^memorandums$/, v: 'memorandums' },
+    { re: /^memorandum\/(.+)$/, v: 'memorandum' },
+    { re: /^asistencia$/, v: 'asistencia' },
+    { re: /^contratos$/, v: 'contratos', roles: ['administrador'] },
     { re: /^cuenta$/, v: 'cuenta' },
   ];
 
@@ -102,7 +120,7 @@
 
   function pintarMarco(ruta) {
     const p = yo();
-    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta));
+    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta)) || (m.ruta === 'memorandums' && /^memorandum\//.test(ruta)) || (m.ruta === 'desempeno/ranking' && /^desempeno\/operador\//.test(ruta));
     const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
     const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}${m.sub ? `<small class="sub">${U.esc(m.sub)}</small>` : ''}</span></a>`;
     // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel

@@ -5,8 +5,10 @@
 (function () {
   const S = window.SAES; const U = S.u; const C = S.calc;
   const CFG = window.SAES_CONFIG || {};
-  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas', 'vales'];
-  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas', 'vales'];
+  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas', 'vales', 'contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres'];
+  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas', 'vales', 'desempeno_cierres'];
+  // Tablas del desempeño: solo el administrador las crea o modifica (migración 2026-12-15)
+  const SOLO_ADMIN = ['contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres'];
   const pk = (t) => (t === 'precios' ? 'grupo' : 'id');
   const ahora = () => new Date().toISOString();
 
@@ -95,6 +97,7 @@
     if (tabla === 'auditoria') throw new Error('La auditoría no se puede modificar');
     if (op === 'DELETE') throw new Error('No se permite eliminar este registro');
     const admin = r === 'administrador';
+    if (SOLO_ADMIN.includes(tabla)) { if (!admin) throw new Error('Solo el administrador puede modificar ' + tabla.replace('_', ' ')); return; }
     const permitido = {
       estacion: admin, productos: admin, perfiles: admin,
       precios: esGestor(r), faltantes: esGestor(r), depositos: esGestor(r), llamadas_atencion: admin,
@@ -103,11 +106,22 @@
     if (!permitido) throw new Error('No tienes permiso para modificar ' + tabla.replace('_', ' '));
   }
 
+  // Contadores de devoluciones y correcciones (igual que el trigger t_zz_contar_arqueo de la migración 2026-12-15)
+  function contarArqueo(antes, nueva) {
+    const dev = C.n(antes.devoluciones), cor = C.n(antes.correcciones);
+    const revisados = ['aprobado', 'faltante_pendiente'];
+    nueva.devoluciones = dev; nueva.correcciones = cor;
+    if (antes.estado === 'en_revision' && nueva.estado === 'enviado') nueva.devoluciones = dev + 1;
+    else if (revisados.includes(antes.estado) && revisados.includes(nueva.estado) && /^Corrección del administrador:/.test(nueva.motivo_cambio || '')) nueva.correcciones = cor + 1;
+  }
+
   function filtroLectura(yo, tabla, filas) {
     if (!yo || !yo.activo) return tabla === 'perfiles' && yo ? filas.filter((f) => f.id === yo.id) : [];
     if (esGestor(yo.rol)) return filas;
     if (['arqueos', 'faltantes'].includes(tabla)) return filas.filter((f) => f.operador_id === yo.id);
     if (tabla === 'llamadas_atencion') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitida');
+    if (tabla === 'memorandums') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitido');
+    if (['contratos_operador', 'asistencia_novedades'].includes(tabla)) return filas.filter((f) => f.operador_id === yo.id);
     if (SOLO_GESTOR.includes(tabla)) return [];
     return filas;
   }
@@ -183,7 +197,7 @@
         if (tabla !== 'perfiles' || (yo && yo.rol === 'administrador')) reglaEscritura(yo, tabla, 'INSERT', null, nueva);
         if (tabla === 'arqueos' && db.arqueos.some((a) => a.operador_id === nueva.operador_id && a.fecha === nueva.fecha && a.turno === nueva.turno && a.producto_id === nueva.producto_id))
           throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.');
-        if ((tabla === 'llamadas_atencion' || tabla === 'depositos') && db[tabla].some((x) => x.codigo === nueva.codigo)) throw new Error('Código duplicado, intenta de nuevo.');
+        if (['llamadas_atencion', 'depositos', 'memorandums'].includes(tabla) && db[tabla].some((x) => x.codigo === nueva.codigo)) throw new Error('Código duplicado, intenta de nuevo.');
         db[tabla].push(nueva);
         auditar(tabla, 'INSERT', null, nueva);
         guardar();
@@ -195,6 +209,7 @@
         const antes = db[tabla][i];
         const nueva = { ...antes, ...U.copia(cambios), motivo_cambio: cambios.motivo_cambio ?? null, updated_at: ahora() };
         reglaEscritura(yo, tabla, 'UPDATE', antes, nueva);
+        if (tabla === 'arqueos') contarArqueo(antes, nueva);
         if (tabla === 'arqueos' && db.arqueos.some((a) => a.id !== id && a.operador_id === nueva.operador_id && a.fecha === nueva.fecha && a.turno === nueva.turno && a.producto_id === nueva.producto_id))
           throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.');
         db[tabla][i] = nueva;
