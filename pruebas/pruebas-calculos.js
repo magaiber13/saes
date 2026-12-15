@@ -188,5 +188,44 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   verdad('Depósito: avisa POS del GLP mayor que lo vendido', dep3.avisosPos.length === 1);
 }
 
+// Caso 13: depósito editable — faltantes por operador, cuadre y orden de la hoja PA IMPRIMIR (2026-12-14)
+{
+  const fal = [
+    { operador_id: 'c', operador_nombre: 'Carla', estado: 'pendiente', monto: 100, pagado: 20, derivado: 0 },
+    { operador_id: 'c', operador_nombre: 'Carla', estado: 'pendiente', monto: 50, pagado: 0, derivado: 0 },
+    { operador_id: 'g', operador_nombre: 'German', estado: 'regularizado', monto: 30, pagado: 30, derivado: 0 },
+    { operador_id: 'm', operador_nombre: 'Milenka', estado: 'anulado', monto: 40, pagado: 0, derivado: 0 },
+    { operador_id: 'l', operador_nombre: 'Leonel', estado: 'pendiente', monto: 10, pagado: 0, derivado: 10 },
+    { operador_id: 'a', operador_nombre: 'Ana', estado: 'pendiente', monto: 6, pagado: 0, derivado: 0 },
+  ];
+  const fo = C.faltantesPorOperador(fal);
+  igual('Faltantes por operador: solo pendientes con saldo', fo.length, 2);
+  verdad('Faltantes por operador: ordenados por nombre', fo[0].operador === 'Ana' && fo[1].operador === 'Carla');
+  igual('Faltantes por operador: saldo acumulado', fo[1].monto, 130);
+
+  const pg = { ...ge1, grupo_deposito: 'gasolina', grupo_precio: 'ge', dispensadores: [{ id: 'GE1', mangueras: ['A'] }] };
+  const pd = { ...diesel, grupo_deposito: 'diesel', grupo_precio: 'diesel', dispensadores: [{ id: 'D1', mangueras: ['A'] }] };
+  const pl = { ...glp, grupo_deposito: 'glp', grupo_precio: 'glp' };
+  const precios = { ge: { nac: 10, intl: 10 }, diesel: { nac: 20, intl: 20 }, glp: { nac: 22.5 } };
+  const arq = (producto_id, datos, pos) => ({ fecha: '2026-12-01', turno: 'Mañana', turno_orden: 0, producto_id, datos, pos });
+  const lista = [
+    arq('ge1', { mangueras: [{ disp: 'GE1', lado: 'A', ini: '0', fin: '10' }] }, 0),     // 100
+    arq('diesel', { mangueras: [{ disp: 'D1', lado: 'A', ini: '0', fin: '10' }] }, 0),   // 200
+    arq('glp', { glp: { stock: '100', iniLlenas: '10', iniVacias: '90', recep: '0', finLlenas: '0', finVacias: '100' } }, 0), // 225
+  ];
+  const ctas = [{ clave: 'l', nombre: 'L', numero: '1', tipo: 'nacional', productos: ['gasolina', 'diesel', 'glp'] }];
+  const dep = C.depositoMetters(lista, [pg, pd, pl], ctas, (g) => precios[g], { cortes: { 200: '2' }, faltantes: [{ operador: 'Carla', monto: '10' }, { operador: 'X', monto: '' }, { operador: 'Y', monto: '0' }] });
+  verdad('Depósito: filas en orden GLP, diésel, gasolina', dep.filas.map((f) => f.g).join() === 'glp,diesel,gasolina');
+  igual('Depósito: faltantes vacíos o en 0 no cuentan', dep.faltantesDep.length, 1);
+  igual('Depósito: total faltantes', dep.totalFaltantesDep, 10);
+  igual('Depósito: cuadre total', dep.cuadre.total, 525);
+  igual('Depósito: cuadre = billetes + faltantes − total', dep.cuadre.diferencia, 400 + 10 - 525);
+  igual('Depósito: diferencia del depósito usa el cuadre', dep.diferenciaDeposito, -115);
+  verdad('Depósito: faltantes y billetes no son ajustes', !dep.hayAjustes);
+  const dep2 = C.depositoMetters(lista, [pg, pd, pl], ctas, (g) => precios[g], { pos: { '2026-12-01|gasolina': '5' } });
+  verdad('Depósito: fila marcada como ajustada', dep2.filas.find((f) => f.g === 'gasolina').ajustado.pos && !dep2.filas.find((f) => f.g === 'gasolina').ajustado.venta);
+  igual('Depósito: sin billetes ni faltantes la diferencia es 0', dep2.diferenciaDeposito, 0);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);

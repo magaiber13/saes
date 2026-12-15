@@ -298,11 +298,13 @@
   // ---- Depósito por metters (desde 2026-12-10): todos los arqueos del rango, revisados o no ----
   srv.precioDeposito = (grupoPrecio, fecha) => srv.precioEn(grupoPrecio, fecha);
   const diasEntre = (desde, hasta) => { const out = []; for (let d = desde; d <= hasta; d = U.sumarDias(d, 1)) out.push(d); return out; };
-  srv.datosDepositoMetters = async (desde, hasta) => {
-    const [todos, deps] = await Promise.all([
+  srv.datosDepositoMetters = async (desde, hasta, excluirId) => {
+    const [todos, depsTodos, faltantes] = await Promise.all([
       db().listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc'], ['turno_orden', 'asc']] }),
       db().listar('depositos', { eq: { estado: 'vigente' } }),
+      db().listar('faltantes', { eq: { estado: 'pendiente' } }).catch(() => []),
     ]);
+    const deps = depsTodos.filter((d) => d.id !== excluirId); // al editar, sus propios días no están "ocupados"
     const usados = todos.filter((a) => a.estado !== 'borrador');
     const ocupados = {}; // día → código del depósito por metters que ya lo cubre
     deps.filter((d) => d.resumen && d.resumen.modo === 'metters' && d.desde <= hasta && d.hasta >= desde)
@@ -318,26 +320,34 @@
       sinRevisar: usados.filter((a) => ['enviado', 'en_revision'].includes(a.estado)).length,
       ocupados, viejos: Object.entries(viejos).map(([codigo, s]) => ({ codigo, dias: [...s].sort() })),
       diasSinArqueos: diasEntre(desde, hasta).filter((d) => !usados.some((a) => a.fecha === d)),
+      faltantesPendientes: C.faltantesPorOperador(faltantes),
     };
   };
 
-  srv.crearDepositoMetters = async (desde, hasta, observacion, ajustes, motivoAjustes) => {
-    const info = await srv.datosDepositoMetters(desde, hasta);
+  // Crea (sin dep) o actualiza (con dep, motivo obligatorio) un depósito por metters. Todo queda en resumen.
+  srv.guardarDepositoMetters = async ({ dep = null, desde, hasta, observacion, ajustes, motivo }) => {
+    const info = await srv.datosDepositoMetters(desde, hasta, dep ? dep.id : null);
     if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
     const ocup = Object.keys(info.ocupados);
     if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
     const resumen = C.depositoMetters(info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
-    if (resumen.hayAjustes && !motivoAjustes) throw new Error('Indica el motivo de los ajustes manuales.');
-    resumen.motivoAjustes = resumen.hayAjustes ? motivoAjustes : null;
+    motivo = String(motivo || '').trim();
+    if ((dep || resumen.hayAjustes) && !motivo) throw new Error(dep ? 'Indica el motivo de los cambios.' : 'Indica el motivo de los ajustes manuales.');
+    resumen.motivoAjustes = resumen.hayAjustes ? motivo : null;
     resumen.estacion = S.cat.estacion.nombre;
+    const campos = {
+      arqueo_ids: info.usados.map((a) => a.id), resumen,
+      total_depositar: resumen.totalDepositar, efectivo: resumen.totalDenominaciones, faltantes: resumen.totalFaltantesDep,
+      observacion: observacion || null,
+    };
+    if (dep) return db().actualizar('depositos', dep.id, { ...campos, motivo_cambio: 'Depósito editado: ' + motivo });
     const codigo = await srv.nuevoCodigo('depositos', 'DEP');
     return db().insertar('depositos', {
-      codigo, desde, hasta, arqueo_ids: info.usados.map((a) => a.id), resumen,
-      total_depositar: resumen.totalDepositar, efectivo: resumen.totalDenominaciones, faltantes: 0,
-      estado: 'vigente', observacion: observacion || null, creado_por_nombre: yo().nombre,
-      motivo_cambio: 'Depósito creado por metters' + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivoAjustes : ''),
+      codigo, desde, hasta, ...campos, estado: 'vigente', creado_por_nombre: yo().nombre,
+      motivo_cambio: 'Depósito creado por metters' + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivo : ''),
     });
   };
+  srv.crearDepositoMetters = (desde, hasta, observacion, ajustes, motivo) => srv.guardarDepositoMetters({ desde, hasta, observacion, ajustes, motivo });
 
   srv.anularDeposito = async (dep, motivo) => {
     const arqs = await db().listar('arqueos', { eq: { deposito_id: dep.id } });
