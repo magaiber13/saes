@@ -17,10 +17,12 @@
       cab: 'D7E4BD', cabLitros: 'D8E4BC', lecturas: ['C3D69B', 'C3D69B'], totalBg: 'D8E4BC', salida: 'D7E4BD', deposito: 'POR VENTA DE GNV', codigo: 'GNV', financiera: 'GNV', sigla: 'GNV' },
   };
 
-  // Salidas sin cobro en el orden de la tabla de "Arq. General D." (las dos últimas van a la derecha de MONTO Bs.)
+  // Tabla de litros de "Arq. General D." (pedido de Magaiber, 2026-12-16): cuatro columnas fijas antes de MONTO Bs.
+  // y tres opcionales a la derecha, que aparecen cuando hay datos o cuando se agregan
   P.SALIDAS_ARQ = [
-    { k: 'post_pago', t: 'POST PAGOS' }, { k: 'anticipado', t: 'PRE PAGOS' }, { k: 'calibracion', t: 'PRUEBAS MANGUERA' }, { k: 'consumo', t: 'CONSUMO PROPIO' },
+    { k: 'anticipado', t: 'PREPAGO' }, { k: 'consumo', t: 'CONSUMO PROPIO' }, { k: 'calibracion', t: 'CALIBRACIÓN' }, { k: 'intl', t: 'PRECIO INTERNACIONAL' },
   ];
+  P.SALIDAS_OPC = [{ k: 'post_pago', t: 'POST-PAGO' }, { k: 'muestras', t: 'MUESTRAS ANH' }, { k: 'refLitros', t: 'PRECIO REFERENCIAL' }];
   P.SALIDAS_EXTRA = [{ k: 'muestras', t: 'MUESTRAS ANH' }, { k: 'instructivo', t: 'INSTRUCTIVO' }];
 
   // Hoja "SALIDAS Y RETORNOS": columnas por producto (los totales L-N y X-Z van en orden GNV, diésel, gasolina como en la planilla)

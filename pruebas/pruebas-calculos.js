@@ -301,5 +301,15 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   verdad('validar: vales + post-pago no superan el total', C.validar(ge1, dX, C.calcular(ge1, dX, pGE), pGE).some((e) => /post-pago/i.test(e)));
 }
 
+// ===================== armarDia: verificación ANH, empresas y pago anticipado facturado corregibles =====================
+{
+  const pg = { id: 'ge1', tipo: 'liquido', grupo_deposito: 'gasolina', dispensadores: [{ id: 'GE1', mangueras: ['A'] }] };
+  const aV = C.armarDia({ fecha: '2026-12-01', productos: [pg], arqueos: [], finalesAnteriores: {}, correcciones: { 's|gasolina|verificacion': { valor: 3 }, 's|gasolina|empresas': { valor: 2 }, 'pa|gasolina': { valor: 150 } } });
+  igual('armarDia verificación ANH corregida', aV.salidas.gasolina.verificacion, 3);
+  igual('armarDia empresas de servicio corregida', aV.salidas.gasolina.empresas, 2);
+  igual('armarDia pago anticipado facturado corregido', aV.pagos_anticipados.gasolina, 150);
+  verdad('armarDia sin pago anticipado corregido no lo inventa', C.armarDia({ fecha: '2026-12-01', productos: [pg], arqueos: [], finalesAnteriores: {}, correcciones: {} }).pagos_anticipados.gasolina === undefined);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);

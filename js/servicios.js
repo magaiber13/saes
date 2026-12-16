@@ -385,7 +385,8 @@
   };
 
   // ===================== Cierre diario (Arq. General D. + P. Financiera) =====================
-  const liquidosCierre = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && p.activo);
+  // Líquidos de la planilla: los activos y también los inactivos con dispensadores (GNV), que el Excel muestra en cero
+  const liquidosCierre = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && (p.activo || (p.dispensadores || []).length));
   // Precio por grupo de depósito (gasolina, diesel, gnv) para una fecha
   srv.preciosCierre = (fecha) => {
     const out = {};
@@ -495,6 +496,9 @@
     });
     return { dias, orden };
   };
+  // Forma de "cierre guardado" que espera la exportación a Excel, armada con los valores en vivo del día
+  srv.cierreParaExcel = (d) => ({ id: d.cierre && d.cierre.id, fecha: d.fecha, estado: 'borrador', observacion: d.cierre && d.cierre.observacion,
+    datos: { ...d.armado, precios: d.precios }, calculo: { porGrupo: d.calc.porGrupo, totales: d.calc.totales, mangueras: d.calc.mangueras }, deposito_total: d.calc.totales.deposito });
   // Guarda (o quita, con valor vacío) la corrección de una celda. Nunca toca los arqueos de los operadores.
   srv.corregirCelda = async (fecha, clave, valor, anterior) => {
     if (!srv.esGestor || !srv.esGestor()) throw new Error('Solo el administrador o el supervisor pueden corregir Arq. General D.');

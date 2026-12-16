@@ -283,7 +283,7 @@
      Cada día se arma en vivo: INICIO = FINAL del día anterior, FINAL / salidas / POS = arqueos de los operadores.
      Las correcciones de admin/supervisor (cierres_diarios.datos.correcciones) mandan sobre lo automático, celda por celda. */
   const claveManguera = (pid, disp, lado, campo) => `m|${pid}|${disp}|${lado}|${campo}`;
-  const SALIDAS_DIA = ['anticipado', 'consumo', 'calibracion', 'intl', 'post_pago', 'muestras', 'refLitros', 'instructivo'];
+  const SALIDAS_DIA = ['anticipado', 'consumo', 'calibracion', 'intl', 'post_pago', 'muestras', 'refLitros', 'instructivo', 'verificacion', 'empresas'];
   // Número escrito a mano: acepta "1.260,5", "1260,5" y "1260.5"
   const numMano = (v) => {
     if (typeof v === 'number') return v;
@@ -326,15 +326,16 @@
           auto: { ini: autoIni, fin: autoFin }, corr: { ini: !!corrDe(corr, kI), fin: !!corrDe(corr, kF) } });
       }));
     });
-    const salidas = {}, pos = {}, otros = {}, boletas = {};
+    const salidas = {}, pos = {}, otros = {}, boletas = {}, pagos_anticipados = {};
     Object.keys(salidasAuto).forEach((g) => {
       salidas[g] = Object.fromEntries(SALIDAS_DIA.map((k) => [k, usar(`s|${g}|${k}`, salidasAuto[g][k])]));
       pos[g] = usar(`pos|${g}`, posAuto[g]);
       otros[g] = usar(`otros|${g}`, null);
       boletas[g] = {};
+      if (corrDe(corr, `pa|${g}`)) pagos_anticipados[g] = usar(`pa|${g}`, 0);
       ['numero', 'fecha', 'numero_intl', 'fecha_intl'].forEach((k) => { const c = corrDe(corr, `b|${g}|${k}`); if (c) { boletas[g][k] = String(c.valor); corregidas.push(`b|${g}|${k}`); } });
     });
-    return { fecha: e.fecha, mangueras, salidas, pos, otros, boletas, auto: { salidas: salidasAuto, pos: posAuto }, corregidas };
+    return { fecha: e.fecha, mangueras, salidas, pos, otros, boletas, pagos_anticipados, auto: { salidas: salidasAuto, pos: posAuto }, corregidas };
   }
   // FINAL ya mezclado de cada manguera, para encadenar el INICIO del día siguiente
   function finalesDe(armado) {
