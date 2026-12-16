@@ -102,6 +102,23 @@
       const calc = (cierre.calculo && cierre.calculo.porGrupo) ? cierre.calculo : S.srv.calcularCierre(f, datos, arqueos, facturado);
       dia[f] = { fecha: f, cierre, datos, arqueos, facturado, calc, precios: datos.precios || S.srv.preciosCierre(f) };
     });
+    // Días sin cierre guardado: se arman con los arqueos de los operadores (lecturas del último turno),
+    // encadenando la lectura inicial con el final del día anterior. Quedan marcados como «sin guardar».
+    const previo = (await S.db.listar('cierres_diarios', { hasta: { fecha: U.sumarDias(desde, -1) }, orden: [['fecha', 'desc']], limite: 1 }))[0] || null;
+    let anterior = previo ? { fecha: previo.fecha, datos: previo.datos } : null;
+    dias.forEach((f) => {
+      if (dia[f]) { anterior = { fecha: f, datos: dia[f].datos }; return; }
+      if (f > U.hoy()) return;
+      const arqueos = arqs.filter((a) => a.fecha === f && a.estado !== 'borrador').sort((a, b) => (a.turno_orden || 0) - (b.turno_orden || 0) || String(a.enviado_en || '').localeCompare(String(b.enviado_en || '')));
+      if (!arqueos.some((a) => (prodPorId[a.producto_id] || {}).tipo !== 'glp')) return;
+      const facturado = {};
+      S.srv.llenarFacturado(facturado, ventas.filter((v) => v.fecha === f));
+      const datos = S.srv.datosInicialesCierre(f, arqueos, anterior);
+      const calc = S.srv.calcularCierre(f, datos, arqueos, facturado);
+      dia[f] = { fecha: f, cierre: null, provisional: true, datos, arqueos, facturado, calc, precios: S.srv.preciosCierre(f) };
+      anterior = { fecha: f, datos };
+    });
+    const provisionales = dias.filter((f) => dia[f] && dia[f].provisional);
     const conCierre = dias.filter((f) => dia[f]);
     // Productos (grupos) que aparecen en el mes; si no hay cierres, los del catálogo
     const gruposMes = [];
@@ -110,7 +127,9 @@
     gruposMes.sort((a, b) => P.ORDEN.indexOf(a) - P.ORDEN.indexOf(b));
     const fechaCorta = (f) => U.fecha(f).replace(/\/(\d{2})(\d{2})$/, '/$2');
     const num = (v, dec) => X.guion(v, dec);
-    const vacioMes = conCierre.length ? '' : `<div class="aviso azul">Todavía no hay cierres guardados en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan a medida que se guardan los días en <a href="#/cierres?mes=${mes}">Arqueo general diario</a>.</div>`;
+    const avisoProv = provisionales.length ? `<div class="aviso amarillo"><b>${provisionales.length} día(s) todavía no están guardados.</b> Se muestran armados con los arqueos de los operadores (lecturas del último turno). Revísalos y guárdalos para que queden fijos.</div>` : '';
+    const botonGuardar = (lista) => (lista.length ? `<p><button type="button" class="primario" data-guardar-dias="${lista.join(',')}">Guardar como borrador los ${lista.length} día(s) sin guardar${lista.length > 1 ? ` (${U.fecha(lista[0])} al ${U.fecha(lista[lista.length - 1])})` : ''}</button></p>` : '');
+    const vacioMes = conCierre.length ? avisoProv : `<div class="aviso azul">Todavía no hay arqueos de operadores en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan con los arqueos y con los días guardados en <a href="#/cierres?mes=${mes}">Arqueo general diario</a>.</div>`;
 
     // ---------- Arq. General D.: un bloque por día, como las 31 hojas apiladas del Excel ----------
     function hojaArq(lista) {
@@ -118,11 +137,11 @@
       const partes = (lista || dias).map((f) => {
         const d = dia[f];
         if (!d) return `<div class="dia-xl sin">${U.fecha(f)} · <span class="etiqueta gris">Sin cierre</span> <a href="#/cierre/${f}">Abrir el día</a></div>`;
-        const est = d.cierre.estado === 'cerrado' ? '<span class="etiqueta verde">Cerrado</span>' : '<span class="etiqueta amarillo">Borrador</span>';
+        const est = d.provisional ? '<span class="etiqueta gris">Sin guardar · armado con los arqueos de los operadores</span>' : d.cierre.estado === 'cerrado' ? '<span class="etiqueta verde">Cerrado</span>' : '<span class="etiqueta amarillo">Borrador</span>';
         return `<div class="dia-xl">${U.fecha(f)} · ${est} <a href="#/cierre/${f}">Abrir el día</a></div><div data-dia="${f}"></div>`;
       });
       return {
-        html: `<p class="ayuda">Un bloque por día, como en la hoja del Excel. Para corregir un día, usa «Abrir el día».</p>${partes.join('')}`,
+        html: `<p class="ayuda">Un bloque por día, como en la hoja del Excel. Para corregir un día (por ejemplo, poner las lecturas de las 0:00), usa «Abrir el día».</p>${botonGuardar((lista || dias).filter((f) => dia[f] && dia[f].provisional))}${partes.join('')}`,
         despues: (raiz) => conCierre.filter((f) => (lista || dias).includes(f)).forEach((f) => {
           const d = dia[f]; const caja = raiz.querySelector(`[data-dia="${f}"]`); if (!caja) return;
           const L = S.libroDia({ fecha: f, cierre: d.cierre, datos: U.copia(d.datos), arqueos: d.arqueos, facturado: d.facturado }, true);
@@ -964,7 +983,7 @@
         <div class="campo-rango" id="rango"><label class="campo"><span>Desde</span><input type="date" id="r-desde" min="${desde}" max="${hasta}" value="${rDesde}"></label>
           <label class="campo"><span>Hasta</span><input type="date" id="r-hasta" min="${desde}" max="${hasta}" value="${rHasta}"></label></div>
       </form>
-      <p class="ayuda">${conCierre.length} de ${dias.length} días con cierre guardado. Las hojas marcadas «próximamente» llegan en los siguientes pasos.</p>
+      <p class="ayuda">${conCierre.length - provisionales.length} de ${dias.length} días con cierre guardado${provisionales.length ? ` y ${provisionales.length} armados con los arqueos (sin guardar)` : ''}. Las hojas marcadas «próximamente» llegan en los siguientes pasos.</p>
       <div class="libro-xl libro-mes">
         <div class="hoja-xl" id="hoja"></div>
         <div class="pestanas-xl abajo" role="tablist">${pestanas}</div>
@@ -1004,6 +1023,27 @@
       arqs.filter((a) => a.estado !== 'borrador').forEach((a) => (porFecha[a.fecha] = porFecha[a.fecha] || []).push(a));
       S.exportarCierresExcel(`SAES_consolidado_${mes}.xlsx`, cierres, S.cat.productos, estNombre, porFecha);
     };
+    // Guarda de una vez como borrador los días armados con los arqueos
+    $('#hoja').addEventListener('click', async (e) => {
+      const bt = e.target.closest('[data-guardar-dias]'); if (!bt) return;
+      const lista = bt.dataset.guardarDias.split(',').filter((f) => dia[f] && dia[f].provisional);
+      if (!lista.length) return;
+      const ok = await U.confirmar('Guardar días', `Se guardarán como <b>borrador</b> ${lista.length} día(s), del ${U.fecha(lista[0])} al ${U.fecha(lista[lista.length - 1])}, con las lecturas del último turno de cada día.<br>Después puedes abrir cada día para corregir las lecturas de las 0:00 y las salidas, y cerrarlo.`, 'Guardar');
+      if (!ok) return;
+      bt.disabled = true;
+      let hechos = 0;
+      for (const f of lista) {
+        const d = dia[f];
+        try {
+          const ya = await S.db.listar('cierres_diarios', { eq: { fecha: f } });
+          if (ya.length) continue; // alguien lo guardó mientras tanto: no se toca
+          await S.srv.guardarCierre({ fecha: f, cierre: null, datos: d.datos, arqueos: d.arqueos, facturado: d.facturado, observacion: '', estado: 'borrador', motivo: 'Cierre diario creado desde los arqueos (guardado por rango)' });
+          hechos++;
+        } catch (err) { U.toast(`${U.fecha(f)}: ${err.message}`, 'error'); break; }
+      }
+      U.toast(`${hechos} día(s) guardados como borrador.`);
+      S.mostrar();
+    });
     mostrarHoja(hojaId);
   };
 })();

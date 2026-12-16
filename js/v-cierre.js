@@ -48,6 +48,7 @@
     });
     cont.innerHTML = `<div class="titulo-pag"><h1>Arqueo general diario</h1>
         <div class="acciones"><label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label>
+        <a class="btn" href="#/consolidado?hoja=arq&mes=${mes}">Ver el mes o un rango como en el Excel</a>
         <button id="exp" ${cierres.length ? '' : 'disabled'}>Exportar mes a Excel</button></div></div>
       <form class="filtros tarjeta" id="f-mes"><label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}"></label><button class="primario">Ver</button>
         <label class="campo"><span>Abrir un día</span><input type="date" name="dia" max="${U.hoy()}"></label><button type="button" id="abrir">Abrir</button></form>
@@ -115,6 +116,8 @@
     const arqLiquidos = x.arqueos.filter((a) => grupos.includes((prodPorId[a.producto_id] || {}).grupo_deposito));
     const cortes = P.cortesDelDia(arqLiquidos);
     const boleta = (g) => (datos.boletas[g] = datos.boletas[g] || {});
+    // Lecturas con 3 decimales, como en la planilla (24748236.643); el valor guardado no cambia
+    const lect3 = (v) => (v === '' || v == null || !isFinite(Number(v)) ? v : Number(v).toFixed(3));
     const inNum = (attrs, v, d = dis) => `<input class="xl-in" type="number" step="0.001" inputmode="decimal" ${attrs} value="${vInp(v)}" ${d}>`;
 
     // ---------- Hoja "Arq. General D." ----------
@@ -131,8 +134,8 @@
         const color = F.lecturas[idx % F.lecturas.length];
         d.mangueras.forEach((m) => A(18, {
           A: c(m.etiqueta, 'c t s12', { s: 2, title: `${m.disp}-${m.lado}` }),
-          C: c(inNum(`data-mi="${m.i}" data-mk="ini" title="${U.esc(m.origenIni || '')}"`, m.ini), 't s14 xc', { bg: color }),
-          D: c(inNum(`data-mi="${m.i}" data-mk="fin" title="${U.esc(m.origenFin || '')}"`, m.fin), 't s14 xc', { bg: color }),
+          C: c(inNum(`data-mi="${m.i}" data-mk="ini" title="${U.esc(m.origenIni || '')}"`, lect3(m.ini)), 't s12 xc', { bg: color }),
+          D: c(inNum(`data-mi="${m.i}" data-mk="fin" title="${U.esc(m.origenFin || '')}"`, lect3(m.fin)), 't s12 xc', { bg: color }),
           E: c('', 'd t s14', { r: `ml-${m.i}` }), F: c('', 'd t s14', { r: `mm-${m.i}` }),
         }));
         A(18.75, { D: c(F.parcial + d.n, 'b d s11'), E: c('', 'b d s14 dd', { r: `pl-${bl.grupo}-${idx}` }), F: c('', 'b d s14 dd', { r: `pm-${bl.grupo}-${idx}` }),
