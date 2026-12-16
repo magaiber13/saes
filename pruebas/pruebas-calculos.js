@@ -227,5 +227,49 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   igual('Depósito: sin billetes ni faltantes la diferencia es 0', dep2.diferenciaDeposito, 0);
 }
 
+// ===================== Arq. General central: armarDia (automático + correcciones) =====================
+{
+  const pg = { id: 'ge1', tipo: 'liquido', grupo_deposito: 'gasolina', grupo_precio: 'ge', dispensadores: [{ id: 'GE1', mangueras: ['A'] }] };
+  const pd = { id: 'diesel', tipo: 'liquido', grupo_deposito: 'diesel', grupo_precio: 'diesel', dispensadores: [{ id: 'D1', mangueras: ['A'] }] };
+  const prodsA = [pg, pd, { id: 'glp', tipo: 'glp', grupo_deposito: 'glp' }];
+  const arq = (turno, ini, fin, calc, pos) => ({ producto_id: 'ge1', turno_orden: turno, estado: 'aprobado', pos: pos || 0,
+    datos: { mangueras: [{ disp: 'GE1', lado: 'A', ini, fin }] }, calculo: calc || {} });
+  const mg = (a) => a.mangueras.find((m) => m.producto_id === 'ge1' && m.disp === 'GE1' && m.lado === 'A');
+  verdad('claveManguera arma la clave', C.claveManguera('ge1', 'GE1', 'A', 'fin') === 'm|ge1|GE1|A|fin');
+  const a1 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1250.5')], finalesAnteriores: { 'ge1|GE1|A': 1000 }, correcciones: {} });
+  igual('armarDia INICIO = FINAL anterior', mg(a1).ini, 1000);
+  igual('armarDia FINAL = final del último arqueo', mg(a1).fin, 1250.5);
+  const a2 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1250.5')], finalesAnteriores: {}, correcciones: {} });
+  igual('armarDia sin anterior usa ini del primer arqueo', mg(a2).ini, 990);
+  const a3 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1250.5')], finalesAnteriores: {}, correcciones: { 'm|ge1|GE1|A|fin': { valor: 1260 } } });
+  igual('armarDia corrección de FINAL manda', mg(a3).fin, 1260);
+  verdad('armarDia marca la celda corregida', mg(a3).corr.fin === true && mg(a3).corr.ini === false && a3.corregidas.includes('m|ge1|GE1|A|fin'));
+  igual('armarDia guarda el automático', mg(a3).auto.fin, 1250.5);
+  const a4 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1100', { vales: 20, intl: 5 }, 10), arq(2, '1100', '1250.5', { vales: 10, consumo: 2 }, 5.5)], finalesAnteriores: {}, correcciones: {} });
+  igual('armarDia suma prepago de dos turnos', a4.salidas.gasolina.anticipado, 30);
+  igual('armarDia suma consumo', a4.salidas.gasolina.consumo, 2);
+  igual('armarDia suma litros internacionales', a4.salidas.gasolina.intl, 5);
+  igual('armarDia suma POS', a4.pos.gasolina, 15.5);
+  igual('armarDia FINAL del turno 2', mg(a4).fin, 1250.5);
+  const a5 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1100', { vales: 20, intl: 5 }, 10)], finalesAnteriores: {}, correcciones: { 's|gasolina|intl': { valor: 7 }, 'pos|gasolina': { valor: 0 } } });
+  igual('armarDia corrección de salida', a5.salidas.gasolina.intl, 7);
+  igual('armarDia corrección de POS a cero', a5.pos.gasolina, 0);
+  igual('armarDia automático de la salida corregida', a5.auto.salidas.gasolina.intl, 5);
+  const a6 = C.armarDia({ fecha: '2026-12-02', productos: prodsA, arqueos: [], finalesAnteriores: { 'ge1|GE1|A': 1250.5 }, correcciones: {} });
+  igual('armarDia día sin arqueos: INICIO del anterior', mg(a6).ini, 1250.5);
+  verdad('armarDia día sin arqueos: FINAL vacío', mg(a6).fin === '');
+  verdad('armarDia incluye diésel sin arqueos', a6.mangueras.some((m) => m.producto_id === 'diesel'));
+  verdad('armarDia no incluye GLP', !a6.mangueras.some((m) => m.producto_id === 'glp') && !a6.salidas.glp);
+  const d2 = C.armarDia({ fecha: '2026-12-02', productos: prodsA, arqueos: [arq(1, '1250.5', '1300')], finalesAnteriores: C.finalesDe(a3), correcciones: {} });
+  igual('finalesDe encadena la corrección al día siguiente', mg(d2).ini, 1260);
+  const a7 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1250.5')], finalesAnteriores: {}, correcciones: { 'm|ge1|GE1|A|fin': { valor: '' } } });
+  igual('armarDia corrección vacía = automático', mg(a7).fin, 1250.5);
+  const a8 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [arq(1, '990', '1250.5')], finalesAnteriores: {}, correcciones: { 'm|ge1|GE1|A|fin': { valor: '1.260,5' } } });
+  igual('armarDia corrección con coma decimal y miles', mg(a8).fin, 1260.5);
+  const a9 = C.armarDia({ fecha: '2026-12-01', productos: prodsA, arqueos: [{ ...arq(1, '990', '1250.5'), estado: 'borrador' }], finalesAnteriores: {}, correcciones: { 'b|gasolina|numero': { valor: '85230572' } } });
+  verdad('armarDia ignora borradores', mg(a9).fin === '');
+  verdad('armarDia boleta corregida', a9.boletas.gasolina.numero === '85230572');
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);

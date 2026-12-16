@@ -277,6 +277,71 @@
     };
   }
 
+
+  /* ===================== Arq. General D. central (2026-12-16) =====================
+     Cada día se arma en vivo: INICIO = FINAL del día anterior, FINAL / salidas / POS = arqueos de los operadores.
+     Las correcciones de admin/supervisor (cierres_diarios.datos.correcciones) mandan sobre lo automático, celda por celda. */
+  const claveManguera = (pid, disp, lado, campo) => `m|${pid}|${disp}|${lado}|${campo}`;
+  const SALIDAS_DIA = ['anticipado', 'consumo', 'calibracion', 'intl', 'post_pago', 'muestras', 'refLitros', 'instructivo'];
+  // Número escrito a mano: acepta "1.260,5", "1260,5" y "1260.5"
+  const numMano = (v) => {
+    if (typeof v === 'number') return v;
+    let t = String(v).trim().replace(/\s/g, '');
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    const x = Number(t);
+    return Number.isFinite(x) ? x : 0;
+  };
+  const corrDe = (corr, k) => { const c = (corr || {})[k]; return c && !vacio(c.valor) ? c : null; };
+
+  function armarDia(e) {
+    const corr = e.correcciones || {};
+    const ant = e.finalesAnteriores || {};
+    const arqs = (e.arqueos || []).filter((a) => a.estado !== 'borrador').slice().sort((x, y) => n(x.turno_orden) - n(y.turno_orden));
+    const prods = (e.productos || []).filter((p) => p.tipo !== 'glp');
+    const corregidas = [];
+    const usar = (k, auto, esNum = true) => { const c = corrDe(corr, k); if (!c) return auto; corregidas.push(k); return esNum ? numMano(c.valor) : String(c.valor); };
+    const mangueras = [];
+    const salidasAuto = {}, posAuto = {};
+    prods.forEach((p) => {
+      const g = p.grupo_deposito;
+      if (!salidasAuto[g]) { salidasAuto[g] = Object.fromEntries(SALIDAS_DIA.map((k) => [k, 0])); posAuto[g] = 0; }
+      const deProd = arqs.filter((a) => a.producto_id === p.id);
+      deProd.forEach((a) => {
+        const c = a.calculo || {};
+        const s = salidasAuto[g];
+        s.anticipado = r3(s.anticipado + n(c.vales)); s.consumo = r3(s.consumo + n(c.consumo)); s.calibracion = r3(s.calibracion + n(c.calibracion));
+        s.intl = r3(s.intl + n(c.intl)); s.post_pago = r3(s.post_pago + n(c.postPago)); s.muestras = r3(s.muestras + n(c.muestras)); s.refLitros = r3(s.refLitros + n(c.refLitros));
+        posAuto[g] = r2(posAuto[g] + n(a.pos));
+      });
+      (p.dispensadores || []).forEach((d) => (d.mangueras || []).forEach((lado) => {
+        const lect = (a) => ((a.datos && a.datos.mangueras) || []).find((x) => x.disp === d.id && x.lado === lado);
+        const primero = deProd.find((a) => lect(a) && !vacio(lect(a).ini));
+        const ultimo = deProd.slice().reverse().find((a) => lect(a) && !vacio(lect(a).fin));
+        const kAnt = `${p.id}|${d.id}|${lado}`;
+        const autoIni = !vacio(ant[kAnt]) ? n(ant[kAnt]) : primero ? n(lect(primero).ini) : '';
+        const autoFin = ultimo ? n(lect(ultimo).fin) : '';
+        const kI = claveManguera(p.id, d.id, lado, 'ini'), kF = claveManguera(p.id, d.id, lado, 'fin');
+        mangueras.push({ producto_id: p.id, disp: d.id, lado, ini: usar(kI, autoIni), fin: usar(kF, autoFin),
+          auto: { ini: autoIni, fin: autoFin }, corr: { ini: !!corrDe(corr, kI), fin: !!corrDe(corr, kF) } });
+      }));
+    });
+    const salidas = {}, pos = {}, otros = {}, boletas = {};
+    Object.keys(salidasAuto).forEach((g) => {
+      salidas[g] = Object.fromEntries(SALIDAS_DIA.map((k) => [k, usar(`s|${g}|${k}`, salidasAuto[g][k])]));
+      pos[g] = usar(`pos|${g}`, posAuto[g]);
+      otros[g] = usar(`otros|${g}`, null);
+      boletas[g] = {};
+      ['numero', 'fecha', 'numero_intl', 'fecha_intl'].forEach((k) => { const c = corrDe(corr, `b|${g}|${k}`); if (c) { boletas[g][k] = String(c.valor); corregidas.push(`b|${g}|${k}`); } });
+    });
+    return { fecha: e.fecha, mangueras, salidas, pos, otros, boletas, auto: { salidas: salidasAuto, pos: posAuto }, corregidas };
+  }
+  // FINAL ya mezclado de cada manguera, para encadenar el INICIO del día siguiente
+  function finalesDe(armado) {
+    const out = {};
+    ((armado && armado.mangueras) || []).forEach((m) => { if (!vacio(m.fin)) out[`${m.producto_id}|${m.disp}|${m.lado}`] = n(m.fin); });
+    return out;
+  }
+
   /* ===================== Cierre diario (Arq. General D. + P. Financiera) =====================
      Replica las fórmulas de la planilla "Consolidado ES Mariscal Sucre":
      - Arq. General D.:  litros = final − inicial ;  monto = ROUND(litros × precio, 2)
@@ -602,7 +667,7 @@
     };
   }
 
-  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+  S.calc = { claveManguera, armarDia, finalesDe, numMano, SALIDAS_DIA, n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
     SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);
