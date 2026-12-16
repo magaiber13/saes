@@ -290,5 +290,16 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   igual('calcularCierre post-pago resta del vendido', k5.porGrupo.gasolina.vendido, 990);
 }
 
+// ===================== Post-pago en el arqueo del operador (descuenta como los vales) =====================
+{
+  const dP = { mangueras: [{ disp: 'GE1', lado: 'A', ini: '1000', fin: '1250.5' }, { disp: 'GE1', lado: 'B', ini: '2000', fin: '2100' }], vales: '20', post_pago: '10', calibracion: '0', intl: '30', cortes: { 200: 10, 100: 3, 50: 1 }, pos: '1.90' };
+  const rP = C.calcular(ge1, dP, pGE);
+  igual('Post-pago descuenta del neto', rP.neto, 320.5);
+  igual('Post-pago queda en el resultado', rP.postPago, 10);
+  igual('Post-pago baja el total a cobrar', rP.esperado, 2282.3);
+  const dX = { ...dP, vales: '300', post_pago: '60' };
+  verdad('validar: vales + post-pago no superan el total', C.validar(ge1, dX, C.calcular(ge1, dX, pGE), pGE).some((e) => /post-pago/i.test(e)));
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);

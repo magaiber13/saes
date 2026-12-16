@@ -65,7 +65,7 @@
     d = d || {}; precio = precio || {};
     const r = {
       tipo: prod.tipo, esperado: 0, montoExacto: 0, ajusteRedondeo: 0,
-      totalUnidades: 0, neto: 0, vales: 0, consumo: 0, calibracion: 0, muestras: 0, intl: 0,
+      totalUnidades: 0, neto: 0, vales: 0, postPago: 0, consumo: 0, calibracion: 0, muestras: 0, intl: 0,
       montoNac: 0, montoDif: 0, refLitros: 0, refPrecio: 0, refAjuste: 0, diferencial: 0,
       mangueras: [], manguerasInvalidas: false, manguerasIncompletas: false, glp: null,
     };
@@ -107,11 +107,12 @@
       });
       r.totalUnidades = r3(total);
       r.vales = Math.max(0, n(d.vales));
+      r.postPago = Math.max(0, n(d.post_pago)); // post-pago: se despacha sin cobrar en efectivo (decidido 2026-12-16)
       r.consumo = Math.max(0, n(d.consumo)); // consumo propio de la estación (no se cobra)
       r.calibracion = prod.calibracion ? Math.max(0, n(d.calibracion)) : 0;
       r.muestras = Math.max(0, n(d.muestras)); // muestras que se lleva la ANH (control de calidad): no se cobran
       r.intl = Math.max(0, n(d.intl));
-      r.neto = r3(Math.max(r.totalUnidades - r.vales - r.consumo - r.calibracion - r.muestras, 0));
+      r.neto = r3(Math.max(r.totalUnidades - r.vales - r.postPago - r.consumo - r.calibracion - r.muestras, 0));
       const montoNac = r.neto * n(precio.nac);
       const montoDif = r.intl * (n(precio.intl || precio.nac) - n(precio.nac));
       let refAjuste = 0;
@@ -155,7 +156,7 @@
     } else {
       if (!(d.mangueras || []).length || r.manguerasIncompletas) e.push('Completa las lecturas inicial y final de todas las mangueras.');
       if (r.manguerasInvalidas) e.push('Ninguna lectura final puede ser menor que su lectura inicial.');
-      if (r.vales + r.consumo + r.calibracion + r.muestras > r.totalUnidades + 0.0005) e.push('Los vales, el consumo propio, la calibración y las muestras juntos no pueden superar el volumen total despachado.');
+      if (r.vales + n(r.postPago) + r.consumo + r.calibracion + r.muestras > r.totalUnidades + 0.0005) e.push('El prepago, el post-pago, el consumo propio, la calibración y las muestras juntos no pueden superar el volumen total despachado.');
       if (prod.referencial) {
         if (r.intl + r.refLitros > r.neto + 0.0005) e.push('Los litros a precio internacional y referencial no pueden superar el volumen neto.');
       } else if (r.intl > r.neto + 0.0005) e.push('Los litros a precio internacional no pueden superar el volumen neto vendido.');

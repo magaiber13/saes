@@ -487,3 +487,4 @@ section.aviso-derivado p { margin: 6px 0; }
 .tabla tr.resaltada td { background: #fef9c3; }
 .aviso-advertencia { display: block; border-left: 4px solid #d97706; background: #fffbeb; padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; color: var(--texto); text-decoration: none; font-weight: 600; }
 .aviso-devuelto { display: block; border-left: 4px solid #dc2626; background: #fef2f2; padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; color: var(--texto); text-decoration: none; }
+.campo.opc[hidden], .enlace[hidden] { display: none; }

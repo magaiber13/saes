@@ -92,6 +92,13 @@
         </div>
       </section>` : '';
 
+    // Casillas de litros: Prepago, Consumo propio, Calibración y Precio internacional siempre;
+    // Post-pago, Muestras ANH y Precio referencial solo cuando hay (botón "+ Agregar") — pedido de Magaiber, 2026-12-16
+    const OPC = ['post_pago', 'muestras', 'refLitros'];
+    const campoLitros = (k, titulo, ayuda, opcional) => {
+      const oculto = opcional && C.n(datos[k]) === 0;
+      return `<label class="campo${opcional ? ' opc' : ''}" ${oculto ? 'hidden' : ''}><span>${titulo}</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="${k}" value="${val(datos[k] ?? 0)}" title="${ayuda}"></label>`;
+    };
     const lecturasHtml = liquido ? `
       ${(prod.dispensadores || []).map((d) => `
         <div class="dispensador"><div class="dispensador-titulo">Dispensador ${U.esc(d.id)}</div>
@@ -106,16 +113,18 @@
             </div>`; }).join('')}</div>
         </div>`).join('')}
       <div class="fila-campos">
-        <label class="campo"><span>${unidadPal} en vales / prepago</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="vales" value="${val(datos.vales ?? 0)}"></label>
-        <label class="campo"><span>${unidadPal} en vales de consumo propio</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="consumo" value="${val(datos.consumo ?? 0)}"></label>
-        ${prod.calibracion ? `<label class="campo"><span>${unidadPal} en calibración</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="calibracion" value="${val(datos.calibracion ?? 0)}"></label>` : ''}
-        <label class="campo"><span>${unidadPal} en muestras ANH</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="muestras" value="${val(datos.muestras ?? 0)}" title="Muestras que se lleva la ANH para control de calidad"></label>
-        <label class="campo"><span>${unidadPal} a precio internacional</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="intl" value="${val(datos.intl ?? 0)}"></label>
-        ${prod.referencial ? `<label class="campo"><span>Litros a precio referencial</span><input type="text" data-num autocomplete="off" enterkeyhint="next" step="0.001" min="0" inputmode="decimal" data-k="refLitros" value="${val(datos.refLitros ?? 0)}"></label>` : ''}
+        ${campoLitros('vales', 'Prepago', 'Litros despachados con vales de prepago')}
+        ${campoLitros('consumo', 'Consumo propio', 'Vales de consumo propio de la estación')}
+        ${prod.calibracion ? campoLitros('calibracion', 'Calibración', 'Litros de calibración / pruebas de manguera') : ''}
+        ${campoLitros('intl', 'Precio internacional', 'Litros vendidos a precio internacional')}
+        ${campoLitros('post_pago', 'Post-pago', 'Litros despachados a post-pago (no se cobran en efectivo)', true)}
+        ${campoLitros('muestras', 'Muestras ANH', 'Muestras que se lleva la ANH para control de calidad', true)}
+        ${prod.referencial ? campoLitros('refLitros', 'Precio referencial', 'Litros vendidos a precio referencial', true) : ''}
       </div>
+      <button type="button" class="enlace" data-agregar-opc ${OPC.every((k) => C.n(datos[k]) !== 0 || (k === 'refLitros' && !prod.referencial)) ? 'hidden' : ''}>+ Agregar post-pago, muestras ANH${prod.referencial ? ' o precio referencial' : ''}</button>
       <div class="lectura-resumen">
         <div><span>Total despachado</span><b data-r="total"></b></div>
-        <div><span>Volumen neto ${prod.calibracion ? '(menos vales, consumo propio, calibración y muestras)' : '(menos vales, consumo propio y muestras)'}</span><b data-r="neto"></b></div>
+        <div><span>Volumen neto ${prod.calibracion ? '(menos prepago, consumo propio, calibración, muestras y post-pago)' : '(menos prepago, consumo propio, muestras y post-pago)'}</span><b data-r="neto"></b></div>
         <div><span>Monto a precio nacional</span><b data-r="nac"></b></div>
         <div><span>Diferencial precio internacional</span><b data-r="dif"></b></div>
         ${prod.referencial ? '<div><span>Diferencial precio referencial</span><b data-r="ref"></b></div>' : ''}
@@ -294,6 +303,7 @@
     cont.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !cont.contains(b)) return;
+      if (b.hasAttribute('data-agregar-opc')) { $$('.campo.opc').forEach((el) => (el.hidden = false)); b.hidden = true; const f = $('.campo.opc input'); if (f) f.focus(); return; }
       if (b.dataset.posmodo) {
         if (b.dataset.posmodo === 'total' && datos.posDetalle.length) { datos.posDetalle = []; }
         if (b.dataset.posmodo === 'suma' && !datos.posDetalle.length && C.n($('[data-k=pos]').value) > 0) datos.posDetalle = [C.r2(C.n($('[data-k=pos]').value))];
