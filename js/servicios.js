@@ -339,18 +339,31 @@
       if (d) (viejos[d.codigo] = viejos[d.codigo] || new Set()).add(a.fecha);
     });
     // Días ya depositados cuya planilla subió después (corrección en Arq. General D.): falta depositar la diferencia
-    const guardadas = [];
-    const ajOcup = { venta: {}, pos: {} }; // correcciones a mano hechas en esos depósitos: siguen valiendo
+    const guardadas = [], guardadasDif = [];
+    const ajOcup = { venta: {}, pos: {}, diferencial: {} }; // correcciones a mano hechas en esos depósitos: siguen valiendo
     deps.filter((d) => d.resumen && d.resumen.modo === 'metters' && d.desde <= hasta && d.hasta >= desde).forEach((d) => {
-      (d.resumen.filas || []).forEach((f) => { if (f.dia >= desde && f.dia <= hasta && f.t && !f.t.glp) guardadas.push({ fecha: f.dia, grupo: f.g, monto: C.n(f.t.aDepositar) }); });
-      if (!d.resumen.complementario) ['venta', 'pos'].forEach((k) => Object.assign(ajOcup[k], ((d.resumen.ajustes || {})[k]) || {}));
+      const ajD = ((d.resumen.ajustes || {}).diferencial) || {};
+      (d.resumen.filas || []).forEach((f) => {
+        if (!(f.dia >= desde && f.dia <= hasta && f.t && !f.t.glp)) return;
+        const k = f.dia + '|' + f.g;
+        guardadas.push({ fecha: f.dia, grupo: f.g, monto: C.n(f.t.aDepositar) });
+        guardadasDif.push({ fecha: f.dia, grupo: f.g, monto: ajD[k] != null && ajD[k] !== '' ? C.n(ajD[k]) : C.n(f.t.diferencial) });
+      });
+      if (!d.resumen.complementario) ['venta', 'pos', 'diferencial'].forEach((k) => Object.assign(ajOcup[k], ((d.resumen.ajustes || {})[k]) || {}));
     });
     const planOcup = Object.fromEntries(Object.entries(planilla).filter(([f]) => ocupados[f]));
     // con el GLP de esos días, para que su POS vaya a gasolina/diésel igual que en el depósito guardado
     const actual = C.depositoPlanilla(planOcup, usados.filter((a) => ocupados[a.fecha]), S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajOcup);
-    const saldos = C.saldoPorDepositar(guardadas, actual.filas.filter((f) => !f.t.glp).map((f) => ({ fecha: f.dia, grupo: f.g, monto: f.t.aDepositar })));
+    const filasAct = actual.filas.filter((f) => !f.t.glp);
+    const usadoAj = (o, k) => o[k] != null && o[k] !== '';
+    const saldosNac = C.saldoPorDepositar(guardadas, filasAct.map((f) => ({ fecha: f.dia, grupo: f.g, monto: f.t.aDepositar }))).map((x) => ({ ...x, cuenta: 'nacional' }));
+    const saldosDif = C.saldoPorDepositar(guardadasDif, filasAct.map((f) => ({ fecha: f.dia, grupo: f.g, monto: usadoAj(ajOcup.diferencial, f.dia + '|' + f.g) ? C.n(ajOcup.diferencial[f.dia + '|' + f.g]) : f.t.diferencial }))).map((x) => ({ ...x, cuenta: 'diferencial' }));
+    const saldos = [...saldosNac, ...saldosDif];
+    // Depósito por la diferencia: el faltante nacional va como venta y el del diferencial por la vía exacta (difRef, sin redondeo)
     const planillaComp = {};
-    saldos.forEach((x) => ((planillaComp[x.fecha] = planillaComp[x.fecha] || {})[x.grupo] = { monto: x.falta, pos: 0, difIntl: 0, difRef: 0, total: 0, vendido: 0, arqueos: 1 }));
+    const comp = (x) => ((planillaComp[x.fecha] = planillaComp[x.fecha] || {})[x.grupo] = planillaComp[x.fecha][x.grupo] || { monto: 0, pos: 0, difIntl: 0, difRef: 0, total: 0, vendido: 0, arqueos: 1 });
+    saldosNac.forEach((x) => (comp(x).monto = x.falta));
+    saldosDif.forEach((x) => (comp(x).difRef = x.falta));
     return {
       planilla, saldos, planillaComp,
       usados, borradores: todos.filter((a) => a.estado === 'borrador'),
@@ -538,7 +551,16 @@
   srv.cierreParaExcel = (d) => ({ id: d.cierre && d.cierre.id, fecha: d.fecha, estado: 'borrador', observacion: d.cierre && d.cierre.observacion,
     datos: { ...d.armado, precios: d.precios }, calculo: { porGrupo: d.calc.porGrupo, totales: d.calc.totales, mangueras: d.calc.mangueras }, deposito_total: d.calc.totales.deposito });
   // Guarda (o quita, con valor vacío) la corrección de una celda. Nunca toca los arqueos de los operadores.
-  srv.corregirCelda = async (fecha, clave, valor, anterior) => {
+  // Una corrección a la vez: cada una vuelve a leer el día justo antes de escribir, así dos casillas guardadas seguidas no se pisan
+  let colaCorrecciones = Promise.resolve();
+  srv.corregirCelda = (fecha, clave, valor, anterior) => {
+    const vacio = valor === null || valor === undefined || String(valor).trim() === '';
+    if (!vacio && !clave.startsWith('b|') && Number.isNaN(C.numMano(valor))) return Promise.reject(new Error(`«${valor}» no es un número. Escribe por ejemplo 1234,5 (o borra la casilla para volver al automático).`));
+    const p = colaCorrecciones.then(() => guardarCorreccion(fecha, clave, valor, anterior));
+    colaCorrecciones = p.catch(() => {});
+    return p;
+  };
+  const guardarCorreccion = async (fecha, clave, valor, anterior) => {
     if (!srv.esGestor || !srv.esGestor()) throw new Error('Solo el administrador o el supervisor pueden corregir Arq. General D.');
     const filas = await db().listar('cierres_diarios', { eq: { fecha } });
     const cierre = filas[0] || null;

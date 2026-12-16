@@ -284,13 +284,14 @@
      Las correcciones de admin/supervisor (cierres_diarios.datos.correcciones) mandan sobre lo automático, celda por celda. */
   const claveManguera = (pid, disp, lado, campo) => `m|${pid}|${disp}|${lado}|${campo}`;
   const SALIDAS_DIA = ['anticipado', 'consumo', 'calibracion', 'intl', 'post_pago', 'muestras', 'refLitros', 'instructivo', 'verificacion', 'empresas'];
-  // Número escrito a mano: acepta "1.260,5", "1260,5" y "1260.5"
+  // Número escrito a mano: acepta "1.260,5", "1260,5", "1260.5" y "1.260.345" (miles). Si no es un número devuelve NaN.
   const numMano = (v) => {
     if (typeof v === 'number') return v;
     let t = String(v).trim().replace(/\s/g, '');
     if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-    const x = Number(t);
-    return Number.isFinite(x) ? x : 0;
+    else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return NaN;
+    return Number(t);
   };
   const corrDe = (corr, k) => { const c = (corr || {})[k]; return c && !vacio(c.valor) ? c : null; };
 
@@ -300,7 +301,7 @@
     const arqs = (e.arqueos || []).filter((a) => a.estado !== 'borrador').slice().sort((x, y) => n(x.turno_orden) - n(y.turno_orden));
     const prods = (e.productos || []).filter((p) => p.tipo !== 'glp');
     const corregidas = [];
-    const usar = (k, auto, esNum = true) => { const c = corrDe(corr, k); if (!c) return auto; corregidas.push(k); return esNum ? numMano(c.valor) : String(c.valor); };
+    const usar = (k, auto, esNum = true) => { const c = corrDe(corr, k); if (!c) return auto; const v = esNum ? numMano(c.valor) : String(c.valor); if (esNum && Number.isNaN(v)) return auto; corregidas.push(k); return v; };
     const mangueras = [];
     const salidasAuto = {}, posAuto = {};
     prods.forEach((p) => {
@@ -524,7 +525,7 @@
     if (planilla) Object.keys(porDiaProd).forEach((dia) => Object.keys(porDiaProd[dia]).forEach((pid) => { if (!glpIds.has(pid)) delete porDiaProd[dia][pid]; }));
     const dias = [...new Set([...Object.keys(porDiaProd), ...Object.keys(planilla || {})])].sort();
     const porDia = {}, avisos = [];
-    dias.forEach((dia) => (porDiaProd[dia] = porDiaProd[dia] || {}));
+    dias.forEach((dia) => { porDiaProd[dia] = porDiaProd[dia] || {}; porDia[dia] = {}; });
     dias.forEach((dia) => {
       Object.keys(porDiaProd[dia]).forEach((pid) => {
         const p = prodPorId[pid];

@@ -277,8 +277,8 @@
 
     const $$ = (root, sel) => Array.from(root.querySelectorAll(sel));
     function leer(root) {
-      $$(root, '[data-mi]').forEach((el) => (datos.mangueras[Number(el.dataset.mi)][el.dataset.mk] = el.value));
-      $$(root, '[data-sg]').forEach((el) => ((datos.salidas[el.dataset.sg] = datos.salidas[el.dataset.sg] || {})[el.dataset.sk] = el.value === '' ? 0 : C.n(el.value)));
+      $$(root, '[data-mi]').forEach((el) => { const v = C.numMano(el.value); datos.mangueras[Number(el.dataset.mi)][el.dataset.mk] = el.value.trim() === '' || Number.isNaN(v) ? '' : v; });
+      $$(root, '[data-sg]').forEach((el) => ((datos.salidas[el.dataset.sg] = datos.salidas[el.dataset.sg] || {})[el.dataset.sk] = el.value === '' ? 0 : (Number.isNaN(C.numMano(el.value)) ? 0 : C.numMano(el.value))));
       $$(root, '[data-bg]').forEach((el) => (boleta(el.dataset.bg)[el.dataset.bk] = el.value.trim()));
       $$(root, '[data-pg]').forEach((el) => (datos.pos[el.dataset.pg] = C.numMano(el.value)));
       $$(root, '[data-og]').forEach((el) => (datos.otros[el.dataset.og] = el.value.trim() === '' ? null : C.numMano(el.value)));
@@ -332,17 +332,29 @@
 
   // Guarda la corrección de una casilla (data-c) al salir de ella; luego vuelve a dibujar la pantalla en el mismo lugar
   S.activarCorrecciones = (root) => {
+    let pendientes = 0;
+    // Redibuja (para encadenar el INICIO del día siguiente y los totales) solo cuando no queda nada guardándose
+    // y el usuario no está escribiendo en otra casilla; si lo está, espera a que salga de ella.
+    const redibujar = async () => {
+      if (pendientes) return;
+      const act = document.activeElement;
+      if (act && root.contains(act) && act.matches('input[data-c]')) { act.addEventListener('blur', () => setTimeout(redibujar, 60), { once: true }); return; }
+      const y = window.scrollY; await S.mostrar(); window.scrollTo(0, y);
+    };
     root.addEventListener('change', async (e) => {
       const el = e.target.closest('[data-c]');
       if (!el) return;
       const caja = el.closest('[data-fecha]');
       if (!caja) return;
+      pendientes++;
       try {
         await S.srv.corregirCelda(caja.dataset.fecha, el.dataset.c, el.value, el.dataset.ant === '' ? null : el.dataset.ant);
         S.hayCambios = false;
+        el.dataset.ant = el.value;
         U.toast(el.value.trim() === '' ? 'Volvió al valor automático.' : 'Corrección guardada.');
-        const y = window.scrollY; await S.mostrar(); window.scrollTo(0, y);
       } catch (err) { U.toast(err.message, 'error'); }
+      pendientes--;
+      redibujar();
     });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('[data-agregar-col]');

@@ -157,6 +157,17 @@
       <section class="tarjeta">${U.tabla([{ t: 'Código', k: 'codigo' }, { t: 'Período', f: (d) => U.fecha(d.desde) + (d.hasta !== d.desde ? ' al ' + U.fecha(d.hasta) : '') }, { t: 'Arqueos', num: 1, f: (d) => (d.arqueo_ids || []).length }, { t: 'Total a depositar', num: 1, f: (d) => U.bs(d.total_depositar) }, { t: 'Efectivo contado', num: 1, f: (d) => U.bs(d.efectivo) }, { t: 'Faltantes', num: 1, f: (d) => U.bs(d.faltantes) }, { t: 'Estado', f: (d) => U.estado(d.estado) }, { t: 'Creado por', k: 'creado_por_nombre' }],
         filas.map((d) => ({ ...d, _attr: `data-ir="deposito/${d.id}" class="clic"` })), { vacio: 'Todavía no hay depósitos.' })}</section>`;
     S.activarFilasClic(cont);
+    // Aviso: días ya depositados cuya planilla subió después (corrección de Arq. General D.) en los últimos 45 días
+    try {
+      const desde = U.sumarDias(U.hoy(), -45), hasta = U.hoy();
+      const info = await S.srv.datosDepositoMetters(desde, hasta);
+      if (info.saldos.length) {
+        const d1 = info.saldos.map((x) => x.fecha).sort()[0], d2 = info.saldos.map((x) => x.fecha).sort().pop();
+        const total = info.saldos.reduce((t, x) => t + x.falta, 0);
+        cont.querySelector('.titulo-pag').insertAdjacentHTML('afterend', `<div class="aviso amarillo"><b>Falta depositar ${U.bs(total)}</b> de días que ya tienen depósito, porque se corrigió Arq. General D. después (${info.saldos.map((x) => U.fecha(x.fecha) + ' ' + U.esc(S.GRUPOS_DEPOSITO[x.grupo] || x.grupo) + (x.cuenta === 'diferencial' ? ' (precio internacional)' : '') + ' ' + U.bs(x.falta)).join(' · ')}).
+          <div class="acciones"><a class="btn primario" href="#/deposito/nuevo?desde=${d1}&hasta=${d2}&comp=1">Hacer depósito por la diferencia</a></div></div>`);
+      }
+    } catch (e) { /* el aviso es opcional */ }
   };
 
   function htmlConcilia(res, conc) {
@@ -282,6 +293,18 @@
       : C.depositoPlanilla(info.planilla, info.usados, S.cat.productos, ctas, S.srv.precioDeposito, aj));
     if (comp) { info.ocupados = {}; info.viejos = []; info.borradores = []; info.sinRevisar = 0; info.diasSinArqueos = []; info.usados = Object.keys(planComp).length ? [{}] : []; }
     const guard = dep ? U.copia((dep.resumen && dep.resumen.ajustes) || {}) : {};
+    // Editar un depósito guardado no cambia sus montos solo porque la planilla cambió (la plata ya está en el banco):
+    // se parte de lo guardado; con ↺ se puede volver al valor actual de la planilla. Lo que falte va en un depósito por la diferencia.
+    if (dep && !(dep.resumen && dep.resumen.complementario)) {
+      ['venta', 'pos', 'diferencial'].forEach((k) => (guard[k] = guard[k] || {}));
+      ((dep.resumen && dep.resumen.filas) || []).forEach((f) => {
+        if (!f.t || f.t.glp) return;
+        const k = f.dia + '|' + f.g;
+        if (guard.venta[k] == null || guard.venta[k] === '') guard.venta[k] = f.t.venta;
+        if (guard.pos[k] == null || guard.pos[k] === '') guard.pos[k] = f.t.posFinal;
+        if ((guard.diferencial[k] == null || guard.diferencial[k] === '') && C.n(f.t.diferencial) > 0.005) guard.diferencial[k] = f.t.diferencial;
+      });
+    }
     const base = calc({ venta: guard.venta, diferencial: guard.diferencial, pos: guard.pos });
     const enNacional = (g) => ctas.some((c) => c.tipo !== 'diferencial' && (c.productos || []).includes(g));
     const enDiferencial = (g) => ctas.some((c) => c.tipo === 'diferencial' && (c.productos || []).includes(g));
@@ -292,7 +315,7 @@
     faltantes = faltantes.map((f) => ({ operador_id: f.operador_id || null, operador: f.operador || '', monto: f.monto }));
     const ocup = Object.keys(info.ocupados);
     const inp = (tipo, f, valor) => `<div class="celda-edit"><input type="number" step="0.01" min="0" data-aj="${tipo}" data-k="${f.dia}|${f.g}" value="${C.r2(valor).toFixed(2)}"${f.ajustado[tipo] ? ' data-tocado="1"' : ''}><button type="button" class="pequeño volver" data-volver="${tipo}|${f.dia}|${f.g}" title="Volver al valor calculado">↺</button><small data-calc="${tipo}|${f.dia}|${f.g}"></small></div>`;
-    const saldoHtml = !comp && info.saldos.length ? `<div class="aviso amarillo"><b>Falta depositar ${U.bs(info.saldos.reduce((t, x) => t + x.falta, 0))}</b> porque se corrigió Arq. General D. después de depositar: ${info.saldos.map((x) => `${U.fecha(x.fecha)} ${U.esc(G(x.grupo))} ${U.bs(x.falta)} (depositado ${U.bs(x.depositado)}, planilla ${U.bs(x.planilla)})`).join(' · ')}.
+    const saldoHtml = !comp && info.saldos.length ? `<div class="aviso amarillo"><b>Falta depositar ${U.bs(info.saldos.reduce((t, x) => t + x.falta, 0))}</b> porque se corrigió Arq. General D. después de depositar: ${info.saldos.map((x) => `${U.fecha(x.fecha)} ${U.esc(G(x.grupo))}${x.cuenta === 'diferencial' ? ' (precio internacional)' : ''} ${U.bs(x.falta)} (depositado ${U.bs(x.depositado)}, planilla ${U.bs(x.planilla)})`).join(' · ')}.
         <div class="acciones"><a class="btn primario" href="#/deposito/nuevo?desde=${desde}&hasta=${hasta}&comp=1">Hacer depósito por la diferencia</a></div></div>` : '';
     zona.innerHTML = `
       ${comp ? '<div class="aviso azul"><b>Depósito por la diferencia.</b> Solo lo que falta depositar de días que ya tienen depósito, después de corregir Arq. General D. Si se depositó de más, se ajusta en OTROS INGRESOS de Arq. General D.</div>' : ''}

@@ -344,5 +344,22 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   verdad('saldoPorDepositar: suma depósitos complementarios', C.saldoPorDepositar([{ fecha: '2026-12-14', grupo: 'diesel', monto: 90 }, { fecha: '2026-12-14', grupo: 'diesel', monto: 10 }], [{ fecha: '2026-12-14', grupo: 'diesel', monto: 100 }]).length === 0);
 }
 
+// ===================== Revisión final: casos que fallaban =====================
+{
+  const pd = { id: 'diesel', tipo: 'liquido', grupo_deposito: 'diesel', grupo_precio: 'diesel', dispensadores: [{ id: 'D1', mangueras: ['A'] }] };
+  const ctas = [{ clave: 'liq', nombre: 'Líquidos', tipo: 'nacional', productos: ['diesel'] }, { clave: 'dif', nombre: 'Dif', tipo: 'diferencial', productos: ['diesel'] }];
+  let error = null, r = null;
+  try { r = C.depositoPlanilla({ '2026-12-14': { diesel: { monto: 0, pos: 0, difIntl: 0, difRef: 0, total: 0, vendido: 0, arqueos: 0 } } }, [], [pd], ctas, () => ({ nac: 17.95 }), {}); } catch (e) { error = e; }
+  verdad('depositoPlanilla no se cae con un día corregido sin movimiento', !error && r && r.totalDepositar === 0);
+  verdad('numMano rechaza texto que no es número', Number.isNaN(C.numMano('12a')));
+  igual('numMano acepta miles con puntos sin coma', C.numMano('1.260.345'), 1260345);
+  igual('numMano acepta un punto decimal', C.numMano('513614.5'), 513614.5);
+  igual('numMano acepta coma decimal con miles', C.numMano('1.234,5'), 1234.5);
+  const sD = C.saldoPorDepositar([{ fecha: '2026-12-14', grupo: 'diesel', monto: 50 }], [{ fecha: '2026-12-14', grupo: 'diesel', monto: 60 }]);
+  igual('saldoPorDepositar también sirve para el diferencial', sD[0].falta, 10);
+  const comp = C.depositoPlanilla({ '2026-12-14': { diesel: { monto: 0, pos: 0, difIntl: 0, difRef: 10.03, total: 0, vendido: 0, arqueos: 1 } } }, [], [pd], ctas, () => ({ nac: 17.95 }), {});
+  igual('depósito por la diferencia lleva el faltante del diferencial', comp.porDia['2026-12-14'].diesel.diferencial, 10.03);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
