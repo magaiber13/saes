@@ -43,6 +43,7 @@
 
     cont.innerHTML = `
       <div class="titulo-pag"><h1>${arq ? 'Editar arqueo' : 'Nuevo arqueo'}</h1>${arq ? U.estado(arq.estado) : ''}</div>
+      ${arq && S.srv.motivoDevolucion(arq) ? `<div class="aviso rojo aviso-fuerte">↩️ <b>El supervisor te devolvió este arqueo.</b> Lo que debes corregir: ${U.esc(S.srv.motivoDevolucion(arq))}</div>` : ''}
       ${arq && arq.estado === 'enviado' ? '<div class="aviso azul">Puedes corregir este arqueo mientras el supervisor no inicie la revisión.</div>' : ''}
       <div class="pasos"><a href="#paso-turno">1 Turno</a><a href="#paso-lecturas">2 Lecturas</a><a href="#paso-cobro">3 Cobro</a><a href="#paso-guardar">4 Guardar</a></div>
       <section class="bloque" id="paso-turno">
@@ -274,6 +275,7 @@
           ${advs.length ? `<dt>Advertencias</dt><dd>${advs.map((x) => `<a href="#/advertencias?id=${x.id}">${U.esc(x.codigo)}</a> ${U.esc(x.tipo_texto)}${x.estado === 'anulada' ? ' <small>(anulada)</small>' : ''}`).join('<br>')}</dd>` : ''}
           ${a.deposito_id ? `<dt>Depósito</dt><dd><a href="#/deposito/${a.deposito_id}">Ver depósito</a></dd>` : ''}
         </dl>
+        ${S.srv.motivoDevolucion(a) ? `<div class="aviso rojo">↩️ <b>Devuelto al operador.</b> Qué debe corregir: ${U.esc(S.srv.motivoDevolucion(a))}</div>` : ''}
         ${avisos.length ? `<div class="aviso amarillo"><b>Lecturas iniciales distintas al cierre anterior:</b><br>${avisos.map(U.esc).join('<br>')}</div>` : ''}
         <div class="acciones no-imprimir" id="acciones"></div>
       </section>
@@ -398,7 +400,11 @@
     zona.innerHTML = `
       <section class="tarjeta revision">
         <h2>Revisión del supervisor</h2>
-        <p class="ayuda">Cuenta el efectivo y compara con lo declarado. Si corriges un dato, escribe el motivo: queda en el historial de cambios. Si el operador entrega el faltante en este momento, agrégalo al conteo de efectivo y aprueba.</p>
+        <p class="ayuda">Cuenta el efectivo y compara con lo declarado. Puedes corregir cualquier dato del arqueo, también la fecha y el turno. Si corriges algo, escribe el motivo: queda en el historial de cambios y, si fue un error del operador, cuenta en su desempeño. Si el operador entrega el faltante en este momento, agrégalo al conteo de efectivo y aprueba.</p>
+        <div class="fila-campos">
+          <label class="campo"><span>Fecha del arqueo</span><input type="date" id="rev-fecha" value="${U.esc(a.fecha)}" max="${U.sumarDias(U.hoy(), 1)}"></label>
+          <label class="campo"><span>Turno</span><select id="rev-turno">${(() => { const ts = (S.cat.estacion.turnos || ['Mañana', 'Tarde', 'Noche']).slice(); if (!ts.includes(a.turno)) ts.push(a.turno); return ts.map((t) => `<option ${t === a.turno ? 'selected' : ''}>${U.esc(t)}</option>`).join(''); })()}</select></label>
+        </div>
         <div id="form-revision"></div>
         <label class="campo"><span>Observación del supervisor</span><textarea id="obs-sup" rows="2">${U.esc(a.observacion_supervisor || '')}</textarea></label>
         <div class="resultado-arqueo" id="rev-res"></div>
@@ -431,25 +437,40 @@
       },
     });
     form.calcular();
-    original = JSON.stringify({ d: form.leerDatos(), p: form.leerPrecios() });
+    const meta = () => ({ fecha: U.$('#rev-fecha', zona).value, turno: U.$('#rev-turno', zona).value });
+    const foto = () => JSON.stringify({ d: form.leerDatos(), p: form.leerPrecios(), m: meta() });
+    original = foto();
 
-    const cambio = () => JSON.stringify({ d: form.leerDatos(), p: form.leerPrecios() }) !== original;
+    const cambio = () => foto() !== original;
+    // Motivo de la corrección. Si fue un error del operador, cuenta en su desempeño (Magaiber, 2026-12-16):
+    // el motivo lleva «Corrección del supervisor:» y la base suma 1 en arqueos.correcciones_revision.
     async function motivoSiCambio(base) {
       if (!cambio()) return base;
-      const m = await U.pedirTexto('Motivo de la corrección', 'Explica qué corregiste y por qué (queda en la auditoría)');
-      if (!m) return null;
-      return base ? base + ' · Corrección: ' + m : 'Corrección en revisión: ' + m;
+      const r = await U.dialogo({
+        titulo: 'Motivo de la corrección',
+        html: `<label class="campo"><span>Explica qué corregiste y por qué (queda en la auditoría)</span><textarea name="texto" rows="3"></textarea></label>
+          <label class="check"><input type="checkbox" name="error" checked> Fue un error del operador (cuenta en su desempeño)</label>
+          <p class="ayuda">Desmárcalo si no fue culpa del operador, por ejemplo si te entregó en este momento el dinero que faltaba o si corriges un precio mal cargado.</p>`,
+        botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Aceptar', valor: true, clase: 'primario' }],
+        validar: (v, d) => (!d.querySelector('[name=texto]').value.trim() ? 'Escribe el motivo.' : null),
+      });
+      if (!r) return null;
+      const m = r.datos.texto.trim();
+      const etiqueta = r.datos.error ? 'Corrección del supervisor: ' : 'Corrección en revisión: ';
+      return base ? base + ' · ' + etiqueta + m : etiqueta + m;
     }
     async function ejecutar(accion, base, confirmar) {
       const datos = form.leerDatos(); const precios = form.leerPrecios();
       const r = C.calcular(prod, datos, precios);
       const err = C.validar(prod, { ...datos, justificacion: datos.justificacion || 'revisión' }, r, precios);
       if (accion !== 'guardar' && err.length) { U.toast(err.join(' '), 'error'); return; }
+      const { fecha, turno } = meta();
+      if (!fecha) { U.toast('Indica la fecha del arqueo.', 'error'); return; }
       if (confirmar && !(await U.confirmar(confirmar.t, confirmar.x(r), confirmar.b, confirmar.c))) return;
       const motivo = await motivoSiCambio(base);
       if (motivo === null) return;
       if (accion === 'guardar' && !motivo) { U.toast('No hay cambios que guardar.'); return; }
-      const cambios = { datos, precios, observacion: U.$('#obs-sup', zona).value.trim(), motivo };
+      const cambios = { datos, precios, fecha, turno, observacion: U.$('#obs-sup', zona).value.trim(), motivo };
       try {
         if (accion === 'aprobar') await S.srv.aprobar(a, cambios);
         else if (accion === 'faltante') {

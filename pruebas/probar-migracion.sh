@@ -20,7 +20,7 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 SQL
 $PSQL -f "$RAIZ/supabase/esquema.sql" >/dev/null
 for f in $(ls "$RAIZ"/supabase/migracion_*.sql | sort); do
-  case "$f" in *desempeno*|*advertencias*) continue;; esac
+  case "$f" in *desempeno*|*advertencias*|*correcciones_supervisor*) continue;; esac
   $PSQL -f "$f" >/dev/null
 done
 
@@ -147,3 +147,32 @@ do $$ declare x public.advertencias%rowtype; n int; begin
 end $$;
 SQL
 echo "OK: migración de advertencias probada"
+
+# ---------------------------------------------------------------------
+# Migración 2026-12-16 (b): correcciones del supervisor (dos veces)
+$PSQL -f "$RAIZ/supabase/migracion_2026-12-16_correcciones_supervisor.sql" >/dev/null
+$PSQL -f "$RAIZ/supabase/migracion_2026-12-16_correcciones_supervisor.sql" >/dev/null
+
+$PSQL <<'SQL'
+set test.uid = '00000000-0000-0000-0000-00000000000b';
+insert into public.arqueos (id, operador_nombre, fecha, turno, producto_id, estado, precios)
+  values ('10000000-0000-0000-0000-000000000003', 'Op', '2026-12-05', 'Mañana', (select id from public.productos order by orden limit 1), 'enviado', '{}');
+set test.uid = '00000000-0000-0000-0000-00000000000a';
+update public.arqueos set estado = 'en_revision' where id = '10000000-0000-0000-0000-000000000003';
+-- En la revisión cambia fecha y turno por error del operador: cuenta 1
+update public.arqueos set fecha = '2026-12-06', turno = 'Tarde', motivo_cambio = 'Corrección del supervisor: era el turno Tarde' where id = '10000000-0000-0000-0000-000000000003';
+-- Corrección que no es culpa del operador: no cuenta
+update public.arqueos set pos = 10, motivo_cambio = 'Corrección en revisión: entregó el faltante' where id = '10000000-0000-0000-0000-000000000003';
+-- Aprobación con corrección por error del operador: cuenta 2
+update public.arqueos set estado = 'aprobado', diferencia = 0, motivo_cambio = 'Arqueo aprobado · Corrección del supervisor: POS mal sumado' where id = '10000000-0000-0000-0000-000000000003';
+do $$ declare a public.arqueos%rowtype; begin
+  select * into a from public.arqueos where id = '10000000-0000-0000-0000-000000000003';
+  if a.correcciones_revision <> 2 or a.devoluciones <> 0 or a.correcciones <> 0 or a.fecha <> '2026-12-06' or a.turno <> 'Tarde' then
+    raise exception 'Correcciones del supervisor: % % % % %', a.correcciones_revision, a.devoluciones, a.correcciones, a.fecha, a.turno;
+  end if;
+  -- Los contadores anteriores siguen intactos
+  select * into a from public.arqueos where id = '10000000-0000-0000-0000-000000000001';
+  if a.devoluciones <> 3 or a.correcciones <> 2 or a.correcciones_revision <> 0 then raise exception 'Contadores anteriores: % % %', a.devoluciones, a.correcciones, a.correcciones_revision; end if;
+end $$;
+SQL
+echo "OK: migración de correcciones del supervisor probada"

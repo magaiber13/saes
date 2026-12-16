@@ -89,6 +89,10 @@ igual('precisión sin devoluciones = promedio de 50 y 50', r2.grupos.precision, 
 verdad('variable desactivada no aparece', !v(r2, 'devoluciones'));
 igual('puntaje de r1 (precisión 50, puntualidad 100, cumplimiento 100)', r1.puntaje, 80);
 
+// --- Corrección del supervisor en la revisión (2026-12-16) cuenta como arqueo corregido
+const conSup = base.map((x, i) => (i === 5 ? { ...x, correcciones_revision: 1 } : x));
+igual('corrección del supervisor suma un arqueo corregido', v(D.calcular({ ...entrada, arqueos: [...conSup, borrador] }), 'devoluciones').valor, 7.5);
+
 // --- Advertencias (2026-12-16): cuentan las emitidas del período; 0 = 100 puntos, 5 = 0 puntos
 const cfgA = JSON.parse(JSON.stringify(D.DEFAULT_CONFIG));
 const adv = (estado, fecha) => ({ estado, fecha: fecha || '2026-12-05' });

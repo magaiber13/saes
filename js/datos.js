@@ -128,9 +128,11 @@
 
   // Contadores de devoluciones y correcciones (igual que el trigger t_zz_contar_arqueo de la migración 2026-12-15)
   function contarArqueo(antes, nueva) {
-    const dev = C.n(antes.devoluciones), cor = C.n(antes.correcciones);
+    const dev = C.n(antes.devoluciones), cor = C.n(antes.correcciones), corRev = C.n(antes.correcciones_revision);
     const revisados = ['aprobado', 'faltante_pendiente'];
-    nueva.devoluciones = dev; nueva.correcciones = cor;
+    nueva.devoluciones = dev; nueva.correcciones = cor; nueva.correcciones_revision = corRev;
+    // Corrección del supervisor por error del operador (migración 2026-12-16b)
+    if (antes.estado === 'en_revision' && ['en_revision', 'aprobado', 'faltante_pendiente'].includes(nueva.estado) && /Corrección del supervisor: /.test(nueva.motivo_cambio || '')) nueva.correcciones_revision = corRev + 1;
     if (antes.estado === 'en_revision' && nueva.estado === 'enviado') nueva.devoluciones = dev + 1;
     else if (revisados.includes(antes.estado) && revisados.includes(nueva.estado) && /^Corrección del administrador:/.test(nueva.motivo_cambio || '')) nueva.correcciones = cor + 1;
   }

@@ -167,6 +167,7 @@
       cambio = true;
     }
     (db.arqueos || []).forEach((a) => { if (a.devoluciones == null) { a.devoluciones = 0; a.correcciones = 0; cambio = true; } });
+    (db.arqueos || []).forEach((a) => { if (a.correcciones_revision == null) { a.correcciones_revision = 0; cambio = true; } });
     return cambio;
   };
 })();
