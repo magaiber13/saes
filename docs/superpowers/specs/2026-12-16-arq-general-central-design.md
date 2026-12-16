@@ -20,8 +20,8 @@ pueda corregir cualquier cosa, y que sus correcciones se queden.
    - Tabla de salidas por producto con estos nombres. Columnas que vienen siempre: **PREPAGO**,
      **CONSUMO PROPIO**, **CALIBRACIÓN** y **PRECIO INTERNACIONAL** (litros). Columnas opcionales, que
      aparecen cuando haya datos o cuando se agreguen a mano: **POST-PAGO**, **MUESTRAS ANH** y
-     **PRECIO REFERENCIAL** (litros). Todas salen de los arqueos de operadores del día, salvo POST-PAGO,
-     que también se puede escribir a mano. PRECIO INTERNACIONAL y PRECIO REFERENCIAL alimentan VTA. PREC. INT.
+     **PRECIO REFERENCIAL** (litros). Todas salen de los arqueos de operadores del día (y se pueden corregir).
+     PRECIO INTERNACIONAL y PRECIO REFERENCIAL alimentan VTA. PREC. INT.
    - **Formulario del arqueo del operador** (casillas de litros): por defecto muestra *Prepago*,
      *Consumo propio*, *Calibración* y *Precio internacional*; con un botón "agregar" aparecen
      *Post-pago*, *Muestras ANH* y *Precio referencial* cuando haya. Post-pago es casilla nueva en el
