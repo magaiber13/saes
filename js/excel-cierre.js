@@ -112,7 +112,8 @@
       ag.celda(r, 4, 'FECHA:', 'b d s12', { bg: 'FFFFFF' }); ag.celda(r, 5, { fecha: cz.fecha }, 'b t s14', { bg: 'FFFF99', nf: NFD });
       r++;
       const totales = {}; const salidasF = {};
-      const sal4 = (g) => P.SALIDAS_ARQ.reduce((t, k) => t + C.n((((datos.salidas || {})[g]) || {})[k.k]), 0);
+      // Litros que restan de la venta (todas las salidas sin cobro; no el precio internacional/referencial)
+      const sal4 = (g) => C.n((pg[g] || {}).totalSalidas);
       bloques.forEach((bl, ib) => {
         const F = P.BLOQUE[bl.grupo]; const g = bl.grupo;
         const precio = C.n((precios[g] || {}).nac);
@@ -172,9 +173,10 @@
         ag.alto(r, 18.75);
         ag.celda(r, 0, F.corto, 't s12', { bg: F.salida });
         P.SALIDAS_ARQ.forEach((s, i) => ag.celda(r, 1 + i, C.n(sal[s.k]), 't s12', { bg: 'FFFFFF', nf: NF2 }));
-        ag.celda(r, 5, { f: `ROUND(((C${R(r)}+D${R(r)}+E${R(r)}+B${R(r)})*$L$${totales[g].precio}),2)`, v: C.r2(sal4(g) * C.n(x.precio)) }, 'b d t s14', { bg: 'B9CDE5', nf: NF2 });
+        const otrasSal = C.r3(sal4(g) - C.n(sal.anticipado) - C.n(sal.consumo) - C.n(sal.calibracion)); // post-pago, muestras, verificación, empresas, instructivo
+        ag.celda(r, 5, { f: `ROUND(((B${R(r)}+C${R(r)}+D${R(r)}${otrasSal ? '+' + otrasSal : ''})*$L$${totales[g].precio}),2)`, v: C.r2(sal4(g) * C.n(x.precio)) }, 'b d t s14', { bg: 'B9CDE5', nf: NF2 });
         salidasF[g] = R(r);
-        refAG[cz.fecha + '|' + g] = { ...refAG[cz.fecha + '|' + g], pruebas: `${hojaRef(AG)}!D${R(r)}`, consumo: `${hojaRef(AG)}!E${R(r)}` };
+        refAG[cz.fecha + '|' + g] = { ...refAG[cz.fecha + '|' + g], pruebas: `${hojaRef(AG)}!D${R(r)}`, consumo: `${hojaRef(AG)}!C${R(r)}` };
         r++;
       });
       ag.alto(r, 18.75);
@@ -223,7 +225,8 @@
         ag.celda(r, 3, { fecha: bo.fecha }, 'b c m s11 dd', { bg: 'FFFFFF', nf: NFD });
         ag.celda(r, 4, bo.numero ? (/^\d+$/.test(bo.numero) ? Number(bo.numero) : bo.numero) : '-', 'b c m s11 dd', { bg: 'FFFFFF' });
         ag.celda(r, 5, { f: `${hojaRef(nf)}!M${rf}`, v: x.deposito }, 'b d s14 dd', { bg: 'EBF1DE', nf: NF2 });
-        ag.celda(r, 6, { f: `${hojaRef(nf)}!S${rf}`, v: x.redondeo }, 'b d s14 dd', { bg: 'FFFF99', nf: NF2 });
+        // OTROS INGRESOS: el redondeo (fórmula) salvo que se haya corregido a mano en Arq. General D.
+        ag.celda(r, 6, Math.abs(C.n(x.otros) - C.n(x.redondeo)) > 0.004 ? C.n(x.otros) : { f: `${hojaRef(nf)}!S${rf}`, v: x.redondeo }, 'b d s14 dd', { bg: 'FFFF99', nf: NF2 });
         ag.celda(r, 7, { fecha: cz.fecha }, 'b c m t', { nf: 'dd/mm/yy;@' });
         ag.celda(r, 8, C.n(x.pos), 'b m t', { nf: NF2 });
         ag.celda(r, 9, { f: `IF(D${R(r)}>0,D${R(r)},"-")`, v: bo.fecha ? serial(bo.fecha) : '-' }, 'b c m t', { nf: 'dd/mm/yy;@' });

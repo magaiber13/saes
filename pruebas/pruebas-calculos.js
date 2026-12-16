@@ -311,5 +311,14 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   verdad('armarDia sin pago anticipado corregido no lo inventa', C.armarDia({ fecha: '2026-12-01', productos: [pg], arqueos: [], finalesAnteriores: {}, correcciones: {} }).pagos_anticipados.gasolina === undefined);
 }
 
+// ===================== P. Financiera sigue a Arq. General D. =====================
+{
+  const pd = { id: 'diesel', tipo: 'liquido', grupo_deposito: 'diesel', dispensadores: [{ id: 'D1', mangueras: ['A'] }] };
+  const arqs = [{ producto_id: 'diesel', turno_orden: 1, estado: 'aprobado', datos: { mangueras: [{ disp: 'D1', lado: 'A', ini: '0', fin: '100' }] }, calculo: {} }];
+  const base = (corr) => { const a = C.armarDia({ fecha: '2026-12-01', productos: [pd], arqueos: arqs, finalesAnteriores: {}, correcciones: corr });
+    return C.calcularCierre({ productos: [pd], mangueras: a.mangueras, salidas: a.salidas, pos: a.pos, otros: a.otros, precios: { diesel: { nac: 17.95 } }, arqueos: arqs }).porGrupo.diesel.monto; };
+  igual('P. Financiera L sube con la corrección del FINAL (+10 L × 17,95)', C.r2(base({ 'm|diesel|D1|A|fin': { valor: 110 } }) - base({})), 179.5);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
