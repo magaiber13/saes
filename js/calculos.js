@@ -506,7 +506,7 @@
      internacional − precio nacional), a su cuenta. GLP: garrafas vendidas × precio del GLP − su POS.
      precioDe(grupo_precio, fecha) → {nac, intl, ref}
      ajustes: { venta: {'AAAA-MM-DD|grupo': monto despachado}, pos: {...}, diferencial: {...}, cortes: {denom: cantidad}, ordenPosGlp: ['gasolina','diesel'] } */
-  function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes) {
+  function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes, planilla) {
     ajustes = ajustes || {};
     const ajV = ajustes.venta || {}, ajD = ajustes.diferencial || {}, ajC = ajustes.cortes || {}, ajP = ajustes.pos || {};
     const prodPorId = Object.fromEntries(productos.map((p) => [p.id, p]));
@@ -519,8 +519,12 @@
       const d = (porDiaProd[a.fecha] = porDiaProd[a.fecha] || {});
       (d[p.id] = d[p.id] || []).push(a);
     });
-    const dias = Object.keys(porDiaProd).sort();
+    // Con planilla (Arq. General D. central, 2026-12-16): los líquidos salen de P. Financiera y VTA. PREC. INT.; aquí solo el GLP
+    const glpIds = new Set(productos.filter((p) => p.tipo === 'glp').map((p) => p.id));
+    if (planilla) Object.keys(porDiaProd).forEach((dia) => Object.keys(porDiaProd[dia]).forEach((pid) => { if (!glpIds.has(pid)) delete porDiaProd[dia][pid]; }));
+    const dias = [...new Set([...Object.keys(porDiaProd), ...Object.keys(planilla || {})])].sort();
     const porDia = {}, avisos = [];
+    dias.forEach((dia) => (porDiaProd[dia] = porDiaProd[dia] || {}));
     dias.forEach((dia) => {
       Object.keys(porDiaProd[dia]).forEach((pid) => {
         const p = prodPorId[pid];
@@ -577,7 +581,16 @@
         t.montoExacto = r2(t.montoExacto + montoProd);
         t.diferencial = r2(t.diferencial + difExacto);
       });
-      Object.values(porDia[dia]).forEach((t) => {
+      Object.entries((planilla || {})[dia] || {}).forEach(([g, x]) => {
+        if (!(n(x.total) || n(x.monto) || n(x.pos) || n(x.difIntl) || n(x.difRef) || n(x.arqueos))) return; // producto sin movimiento (GNV en cero)
+        const t = ((porDia[dia] = porDia[dia] || {})[g] = nuevo());
+        t.arqueos = n(x.arqueos); t.litros = r3(n(x.total)); t.neto = r3(n(x.vendido));
+        t.precioNac = n(x.precio);
+        t.montoExacto = r2(n(x.monto)); // P. Financiera columna L
+        t.pos = r2(n(x.pos)); // MONTO ATC de Arq. General D.
+        t.diferencial = r2((g === 'gnv' ? redondearArriba10(n(x.difIntl)) : r2(n(x.difIntl))) + r2(n(x.difRef))); // VTA. PREC. INT. monto a depositar
+      });
+      Object.values(porDia[dia] || {}).forEach((t) => {
         // Sin redondeo (Magaiber, 2026-12-10)
         t.nacional = r2(t.montoExacto);
         t.redondeo = r2(t.nacional - t.montoExacto);
@@ -675,7 +688,27 @@
     };
   }
 
-  S.calc = { claveManguera, armarDia, finalesDe, numMano, SALIDAS_DIA, n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+
+  // Depósito desde las planillas: planilla = { fecha: { grupo: { monto (P. Financiera L), pos (ATC), difIntl, difRef, total, vendido, arqueos, precio } } }
+  // arqueos: los del rango (solo se usan los de GLP). Misma salida que depositoMetters, con modo 'planilla'.
+  function depositoPlanilla(planilla, arqueos, productos, cuentas, precioDe, ajustes) {
+    const r = depositoMetters(arqueos || [], productos, cuentas, precioDe, ajustes, planilla || {});
+    r.modo = 'metters'; r.origen = 'planilla';
+    return r;
+  }
+  // Lo que falta depositar por día y producto: planilla actual − lo ya depositado (suma de depósitos vigentes y complementarios).
+  // Solo cuando falta (si se depositó de más, Magaiber lo ajusta en OTROS INGRESOS de Arq. General D.).
+  function saldoPorDepositar(guardadas, actuales) {
+    const dep = {};
+    (guardadas || []).forEach((x) => { const k = x.fecha + '|' + x.grupo; dep[k] = r2((dep[k] || 0) + n(x.monto)); });
+    return (actuales || []).map((x) => {
+      const k = x.fecha + '|' + x.grupo;
+      const depositado = dep[k] || 0;
+      return { fecha: x.fecha, grupo: x.grupo, planilla: r2(n(x.monto)), depositado, falta: r2(n(x.monto) - depositado), conDeposito: k in dep };
+    }).filter((x) => x.conDeposito && x.falta > 0.005);
+  }
+
+  S.calc = { depositoPlanilla, saldoPorDepositar, claveManguera, armarDia, finalesDe, numMano, SALIDAS_DIA, n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
     SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -308,11 +308,24 @@
   // ---- Depósito por metters (desde 2026-12-10): todos los arqueos del rango, revisados o no ----
   srv.precioDeposito = (grupoPrecio, fecha) => srv.precioEn(grupoPrecio, fecha);
   const diasEntre = (desde, hasta) => { const out = []; for (let d = desde; d <= hasta; d = U.sumarDias(d, 1)) out.push(d); return out; };
+  // Líquidos del depósito (2026-12-16): P. Financiera columna L, MONTO ATC y VTA. PREC. INT. de Arq. General D. armada
+  srv.planillaDeposito = async (desde, hasta) => {
+    const R = await srv.cargarRango(desde, hasta);
+    const planilla = {};
+    R.orden.forEach((f) => {
+      const d = R.dias[f];
+      if (!d.arqueos.length && !Object.keys(d.correcciones || {}).length) return;
+      planilla[f] = Object.fromEntries(Object.entries(d.calc.porGrupo).map(([g, p]) => [g, { monto: p.monto, pos: p.pos, difIntl: p.difIntl, difRef: p.difRef, total: p.total, vendido: p.vendido, precio: p.precio,
+        arqueos: d.arqueos.filter((a) => (S.cat.productos.find((x) => x.id === a.producto_id) || {}).grupo_deposito === g).length }]));
+    });
+    return planilla;
+  };
   srv.datosDepositoMetters = async (desde, hasta, excluirId) => {
-    const [todos, depsTodos, faltantes] = await Promise.all([
+    const [todos, depsTodos, faltantes, planilla] = await Promise.all([
       db().listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc'], ['turno_orden', 'asc']] }),
       db().listar('depositos', { eq: { estado: 'vigente' } }),
       db().listar('faltantes', { eq: { estado: 'pendiente' } }).catch(() => []),
+      srv.planillaDeposito(desde, hasta),
     ]);
     const deps = depsTodos.filter((d) => d.id !== excluirId); // al editar, sus propios días no están "ocupados"
     const usados = todos.filter((a) => a.estado !== 'borrador');
@@ -325,7 +338,21 @@
       const d = deps.find((x) => x.id === a.deposito_id);
       if (d) (viejos[d.codigo] = viejos[d.codigo] || new Set()).add(a.fecha);
     });
+    // Días ya depositados cuya planilla subió después (corrección en Arq. General D.): falta depositar la diferencia
+    const guardadas = [];
+    const ajOcup = { venta: {}, pos: {} }; // correcciones a mano hechas en esos depósitos: siguen valiendo
+    deps.filter((d) => d.resumen && d.resumen.modo === 'metters' && d.desde <= hasta && d.hasta >= desde).forEach((d) => {
+      (d.resumen.filas || []).forEach((f) => { if (f.dia >= desde && f.dia <= hasta && f.t && !f.t.glp) guardadas.push({ fecha: f.dia, grupo: f.g, monto: C.n(f.t.aDepositar) }); });
+      if (!d.resumen.complementario) ['venta', 'pos'].forEach((k) => Object.assign(ajOcup[k], ((d.resumen.ajustes || {})[k]) || {}));
+    });
+    const planOcup = Object.fromEntries(Object.entries(planilla).filter(([f]) => ocupados[f]));
+    // con el GLP de esos días, para que su POS vaya a gasolina/diésel igual que en el depósito guardado
+    const actual = C.depositoPlanilla(planOcup, usados.filter((a) => ocupados[a.fecha]), S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajOcup);
+    const saldos = C.saldoPorDepositar(guardadas, actual.filas.filter((f) => !f.t.glp).map((f) => ({ fecha: f.dia, grupo: f.g, monto: f.t.aDepositar })));
+    const planillaComp = {};
+    saldos.forEach((x) => ((planillaComp[x.fecha] = planillaComp[x.fecha] || {})[x.grupo] = { monto: x.falta, pos: 0, difIntl: 0, difRef: 0, total: 0, vendido: 0, arqueos: 1 }));
     return {
+      planilla, saldos, planillaComp,
       usados, borradores: todos.filter((a) => a.estado === 'borrador'),
       sinRevisar: usados.filter((a) => ['enviado', 'en_revision'].includes(a.estado)).length,
       ocupados, viejos: Object.entries(viejos).map(([codigo, s]) => ({ codigo, dias: [...s].sort() })),
@@ -337,16 +364,27 @@
   // Crea (sin dep) o actualiza (con dep, motivo obligatorio) un depósito por metters. Todo queda en resumen.
   srv.guardarDepositoMetters = async ({ dep = null, desde, hasta, observacion, ajustes, motivo }) => {
     const info = await srv.datosDepositoMetters(desde, hasta, dep ? dep.id : null);
-    if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
-    const ocup = Object.keys(info.ocupados);
-    if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
-    const resumen = C.depositoMetters(info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+    // Depósito por la diferencia: solo lo que falta depositar de días ya depositados (después de corregir Arq. General D.)
+    const comp = !!(ajustes && ajustes.complementario) || !!(dep && dep.resumen && dep.resumen.complementario);
+    let resumen;
+    if (comp) {
+      const plan = dep ? (dep.resumen.planillaComp || {}) : info.planillaComp;
+      if (!Object.keys(plan).length) throw new Error('No hay nada que falte depositar en ese rango.');
+      resumen = C.depositoPlanilla(plan, [], S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+      resumen.complementario = true; resumen.planillaComp = plan;
+      resumen.dias = []; // no ocupa días: los días siguen en su depósito original
+    } else {
+      if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
+      const ocup = Object.keys(info.ocupados);
+      if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
+      resumen = C.depositoPlanilla(info.planilla, info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+    }
     motivo = String(motivo || '').trim();
     if ((dep || resumen.hayAjustes) && !motivo) throw new Error(dep ? 'Indica el motivo de los cambios.' : 'Indica el motivo de los ajustes manuales.');
     resumen.motivoAjustes = resumen.hayAjustes ? motivo : null;
     resumen.estacion = S.cat.estacion.nombre;
     const campos = {
-      arqueo_ids: info.usados.map((a) => a.id), resumen,
+      arqueo_ids: comp ? [] : info.usados.map((a) => a.id), resumen,
       total_depositar: resumen.totalDepositar, efectivo: resumen.totalDenominaciones, faltantes: resumen.totalFaltantesDep,
       observacion: observacion || null,
     };
@@ -354,7 +392,7 @@
     const codigo = await srv.nuevoCodigo('depositos', 'DEP');
     return db().insertar('depositos', {
       codigo, desde, hasta, ...campos, estado: 'vigente', creado_por_nombre: yo().nombre,
-      motivo_cambio: 'Depósito creado por metters' + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivo : ''),
+      motivo_cambio: (comp ? 'Depósito por la diferencia (corrección de Arq. General D.)' : 'Depósito creado desde P. Financiera y VTA. PREC. INT.') + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivo : ''),
     });
   };
   srv.crearDepositoMetters = (desde, hasta, observacion, ajustes, motivo) => srv.guardarDepositoMetters({ desde, hasta, observacion, ajustes, motivo });

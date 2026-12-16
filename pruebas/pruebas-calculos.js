@@ -320,5 +320,29 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   igual('P. Financiera L sube con la corrección del FINAL (+10 L × 17,95)', C.r2(base({ 'm|diesel|D1|A|fin': { valor: 110 } }) - base({})), 179.5);
 }
 
+// ===================== Depósitos desde P. Financiera (L) y VTA. PREC. INT. (monto a depositar) =====================
+{
+  const pd = { id: 'diesel', tipo: 'liquido', grupo_deposito: 'diesel', grupo_precio: 'diesel', dispensadores: [{ id: 'D1', mangueras: ['A'] }] };
+  const pg = { id: 'ge1', tipo: 'liquido', grupo_deposito: 'gasolina', grupo_precio: 'ge', dispensadores: [{ id: 'GE1', mangueras: ['A'] }] };
+  const pn = { id: 'gnv', tipo: 'liquido', grupo_deposito: 'gnv', grupo_precio: 'gnv', dispensadores: [{ id: 'G1', mangueras: ['A'] }] };
+  const ctas = [{ clave: 'liq', nombre: 'Líquidos', tipo: 'nacional', productos: ['diesel', 'gasolina', 'gnv'] }, { clave: 'dif', nombre: 'Diferencial', tipo: 'diferencial', productos: ['diesel', 'gasolina', 'gnv'] }];
+  const precioDe = () => ({ nac: 17.95 });
+  const plan = { '2026-12-14': {
+    diesel: { monto: 20380.43, pos: 3075.30, difIntl: 0, difRef: 0, total: 1135.4, vendido: 1135.4 },
+    gasolina: { monto: 14526.91, pos: 1955.40, difIntl: 159.96, difRef: 0, total: 2087.2, vendido: 2087.2 },
+    gnv: { monto: 0, pos: 0, difIntl: 0, difRef: 0, total: 0, vendido: 0 } } };
+  const dp = C.depositoPlanilla(plan, [], [pd, pg, pn], ctas, precioDe, {});
+  igual('depositoPlanilla usa P. Financiera L − POS', dp.porDia['2026-12-14'].diesel.aDepositar, 17305.13);
+  igual('depositoPlanilla diferencial = VTA. PREC. INT. monto a depositar', dp.porDia['2026-12-14'].gasolina.diferencial, 159.96);
+  verdad('depositoPlanilla omite GNV en cero', !dp.porDia['2026-12-14'].gnv);
+  igual('depositoPlanilla total a depositar (nacional + diferencial)', dp.totalDepositar, C.r2(17305.13 + 12571.51 + 159.96));
+  const dp2 = C.depositoPlanilla(plan, [], [pd, pg, pn], ctas, precioDe, { venta: { '2026-12-14|diesel': 20000 } });
+  igual('depositoPlanilla despachado sigue editable', dp2.porDia['2026-12-14'].diesel.aDepositar, 16924.7);
+  const s1 = C.saldoPorDepositar([{ fecha: '2026-12-14', grupo: 'diesel', monto: 90 }], [{ fecha: '2026-12-14', grupo: 'diesel', monto: 100 }]);
+  verdad('saldoPorDepositar: falta cuando la planilla sube', s1.length === 1 && Math.abs(s1[0].falta - 10) < 0.001 && s1[0].depositado === 90);
+  verdad('saldoPorDepositar: nada cuando se depositó de más', C.saldoPorDepositar([{ fecha: '2026-12-14', grupo: 'diesel', monto: 100 }], [{ fecha: '2026-12-14', grupo: 'diesel', monto: 90 }]).length === 0);
+  verdad('saldoPorDepositar: suma depósitos complementarios', C.saldoPorDepositar([{ fecha: '2026-12-14', grupo: 'diesel', monto: 90 }, { fecha: '2026-12-14', grupo: 'diesel', monto: 10 }], [{ fecha: '2026-12-14', grupo: 'diesel', monto: 100 }]).length === 0);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
