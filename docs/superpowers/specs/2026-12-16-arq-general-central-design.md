@@ -21,12 +21,12 @@ pueda corregir cualquier cosa, y que sus correcciones se queden.
      **CONSUMO PROPIO**, **CALIBRACIÓN** y **PRECIO INTERNACIONAL** (litros). Columnas opcionales, que
      aparecen cuando haya datos o cuando se agreguen a mano: **POST-PAGO**, **MUESTRAS ANH** y
      **PRECIO REFERENCIAL** (litros). Todas salen de los arqueos de operadores del día, salvo POST-PAGO,
-     que se escribe a mano. PRECIO INTERNACIONAL y PRECIO REFERENCIAL alimentan VTA. PREC. INT.
+     que también se puede escribir a mano. PRECIO INTERNACIONAL y PRECIO REFERENCIAL alimentan VTA. PREC. INT.
    - **Formulario del arqueo del operador** (casillas de litros): por defecto muestra *Prepago*,
      *Consumo propio*, *Calibración* y *Precio internacional*; con un botón "agregar" aparecen
      *Post-pago*, *Muestras ANH* y *Precio referencial* cuando haya. Post-pago es casilla nueva en el
-     arqueo; si el operador la llena, pasa sola a POST-PAGO de Arq. General D. *(Falta confirmar si el
-     post-pago se descuenta de lo que el operador debe entregar, como los vales.)*
+     arqueo; **descuenta el efectivo que el operador debe entregar, igual que los vales** (decidido por
+     Magaiber) y pasa sola a POST-PAGO de Arq. General D. (antes se escribía a mano).
    - POS = suma del POS de los arqueos de operadores del día por producto → columna **MONTO ATC** (I60–I62).
 3. **Todo corregible:** cualquier celda de datos se puede sobrescribir. Lo corregido manda sobre lo
    automático y no se pierde cuando cambian los arqueos.
@@ -42,7 +42,7 @@ pueda corregir cualquier cosa, y que sus correcciones se queden.
 
 ## Lo que no se hace
 
-- No se cambian los cálculos del arqueo del operador, salvo lo que se decida sobre post-pago.
+- No se cambian los cálculos del arqueo del operador, salvo sumar post-pago a lo que se descuenta.
 - No se calculan las lecturas de las 0:00 con el libro de ventas (decidido el 2026-12-16: basta el
   final del último turno, él corrige).
 - GLP no entra en esta hoja (va en su propia planilla).
@@ -123,16 +123,19 @@ correcciones: {
 
 - La tabla de depósito (PR 16) toma por producto y día: despachado = P. Financiera L; POS = MONTO
   ATC de Arq. General D.; diferencial = VTA. PREC. INT. K/L. Siguen editables como hoy.
-- Depósito ya guardado y luego se corrige un día que incluye: el depósito queda como se guardó y
-  muestra un aviso "Arq. General D. cambió en Bs X" con botón para actualizarlo con motivo.
-  *(Decisión de Claude; Magaiber puede cambiarla.)*
+- Depósito ya guardado y luego se corrige un día que incluye (decidido por Magaiber): el depósito
+  guardado **no cambia** (la plata ya está en el banco). El SAES muestra la diferencia por día y producto:
+  - si **falta depositar**, aviso "Falta depositar Bs X" y Magaiber registra **otro depósito** por esa
+    diferencia (un depósito nuevo que puede cubrir solo ese saldo);
+  - si **se depositó de más** (casi siempre poco), lo ajusta él en **OTROS INGRESOS** de Arq. General D.
+    del día que corresponde; por eso OTROS INGRESOS es celda corregible.
 
-## Decisiones de Claude (a revisar)
+## Decisiones tomadas
 
 1. Pueden corregir el administrador y el supervisor; el operador solo ve su arqueo. *(Aprobado por Magaiber.)*
 2. Corregir una celda no pide motivo; queda registrado quién, cuándo y el valor anterior. *(Aprobado.)*
-3. Se quita "cerrar el día": la hoja siempre está viva y editable, como el Excel. *(Propuesto, falta confirmar.)*
-4. Depósitos ya guardados no cambian solos; muestran aviso con la diferencia y botón para actualizar con motivo. *(Propuesto, falta confirmar.)*
+3. Se quita "cerrar el día": la hoja siempre está viva y editable, como el Excel. *(Aprobado.)*
+4. Depósitos guardados no cambian; falta → otro depósito, de más → OTROS INGRESOS. *(Decidido por Magaiber.)*
 5. Columnas de salidas por defecto y opcionales, con los nombres de arriba. *(Pedido por Magaiber.)*
 
 ## Para quien lo construya
