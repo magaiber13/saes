@@ -13,11 +13,13 @@
       { ruta: 'arqueos', t: 'Historial de arqueos', roles: TODOS, i: 'lista' },
       { ruta: 'faltantes', t: 'Historial de faltantes', roles: TODOS, i: 'alerta' },
       { ruta: 'llamadas', t: 'Llamadas de atención', roles: TODOS, i: 'sobre' },
+      { ruta: 'advertencias', t: 'Mis advertencias', roles: ['operador'], i: 'alerta' },
       { ruta: 'desempeno', t: 'Mi desempeño', roles: ['operador'], i: 'estrella' },
       { ruta: 'memorandums', t: 'Memorándums', roles: ['operador'], i: 'sobre' },
     ] },
     { g: 'personal', t: 'Personal', i: 'usuarios', items: [
       { ruta: 'desempeno/ranking', t: 'Desempeño de operadores', roles: GEST, i: 'estrella' },
+      { ruta: 'advertencias', t: 'Advertencias', roles: GEST, i: 'alerta' },
       { ruta: 'memorandums', t: 'Memorándums', roles: GEST, i: 'sobre' },
       { ruta: 'asistencia', t: 'Atrasos y faltas al turno', roles: GEST, i: 'reloj' },
       { ruta: 'contratos', t: 'Contratos', roles: ADM, i: 'libro' },
@@ -84,6 +86,7 @@
     { re: /^desempeno\/ranking$/, v: 'desempenoRanking', roles: ['supervisor', 'administrador'] },
     { re: /^desempeno\/operador\/(.+)$/, v: 'desempenoOperador', roles: ['supervisor', 'administrador'] },
     { re: /^desempeno\/config$/, v: 'desempenoConfig', roles: ['administrador'] },
+    { re: /^advertencias$/, v: 'advertencias' },
     { re: /^memorandums$/, v: 'memorandums' },
     { re: /^memorandum\/(.+)$/, v: 'memorandum' },
     { re: /^asistencia$/, v: 'asistencia' },
@@ -309,9 +312,10 @@
     const p = yo();
     const gestor = S.srv.esGestor();
     const hoy = U.hoy();
-    const [arqs, falts] = await Promise.all([
+    const [arqs, falts, advs] = await Promise.all([
       S.db.listar('arqueos', { desde: { fecha: U.sumarDias(hoy, -30) }, orden: [['fecha', 'desc'], ['turno_orden', 'desc']] }),
       S.db.listar('faltantes', { eq: { estado: 'pendiente' } }),
+      gestor ? Promise.resolve([]) : S.srv.advertencias({ operador_id: p.id }).catch(() => []),
     ]);
     await S.srv.marcarFaltantesSaldados(arqs).catch(() => {});
     const cuenta = (e) => arqs.filter((a) => a.estado === e).length;
@@ -351,6 +355,7 @@
           <div class="kpi azul"><span>Enviados (puedes corregir)</span><b>${cuenta('enviado')}</b></div>
           <a class="kpi rojo" href="#/faltantes"><span>Mis faltantes pendientes</span><b>${falts.length}</b><small>${U.bs(montoFalt)}</small></a>
         </div>
+        ${(() => { const n = advs.filter((x) => x.estado === 'emitida' && !x.visto_en).length; return n ? `<a class="aviso-advertencia" href="#/advertencias">⚠️ Tienes ${n === 1 ? 'una advertencia nueva' : n + ' advertencias nuevas'} del administrador. Toca aquí para leer${n === 1 ? 'la' : 'las'} y marcar «Entendido».</a>` : ''; })()}
         ${(() => { const r = falts.filter((f) => f.origen === 'derivacion'); return r.length ? `<a class="aviso-derivado" href="#/faltantes">Te derivaron ${r.length === 1 ? 'una deuda' : r.length + ' deudas'} de otro operador (${U.bs(r.reduce((s, f) => s + S.srv.saldoFaltante(f), 0))}). Toca aquí para ver quién y por qué.</a>` : ''; })()}
         <section class="tarjeta"><h2>Mis últimos arqueos</h2>${U.tabla(cols, mios.map(fila), { vacio: 'Todavía no registraste arqueos.' })}</section>`;
     }

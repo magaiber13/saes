@@ -27,6 +27,7 @@ Migraciones aplicadas:
 2. `migracion_2026-12-07_cierre_diario.sql`: estaciones, historial de precios por fecha, arqueo general diario (cierre del día) y libro de ventas de Hydra.
 3. `migracion_2026-12-08_derivar_faltantes.sql`: derivar un faltante (todo o parte del saldo) a otro operador, con motivo obligatorio.
 4. `migracion_2026-12-15_desempeno.sql`: desempeño de operadores (contratos, faltas del contrato, memorándums, atrasos y faltas al turno, metas y pesos, ranking congelado, contadores de devoluciones y correcciones).
+5. `migracion_2026-12-16_advertencias.sql`: el administrador corrige el arqueo completo ya revisado (incluido POS, billetes, vales e internacional) y advertencias a operadores con su lista de errores y «Entendido».
 
 ## Pruebas
 

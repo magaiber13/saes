@@ -91,9 +91,9 @@
     return act;
   };
 
-  // Corrección del administrador en un arqueo ya revisado: fecha, turno y lecturas (metters o garrafas).
-  // Los montos se recalculan; el efectivo, el POS y los precios no cambian. Si cambia la diferencia,
-  // el arqueo pasa a aprobado / con faltante pendiente y su faltante se ajusta, crea o anula (Magaiber, 2026-12-11).
+  // Corrección del administrador en un arqueo ya revisado (Magaiber, 2026-12-11; arqueo completo desde 2026-12-16):
+  // fecha, turno, lecturas, vales, calibración, internacional, billetes, POS y precios. Los montos se recalculan.
+  // Si cambia la diferencia, el arqueo pasa a aprobado / con faltante pendiente y su faltante se ajusta, crea o anula.
   srv.planFaltanteCorreccion = (faltante, diferencia) => {
     const nuevo = C.clasificar(diferencia) === 'faltante' ? C.r2(-diferencia) : 0;
     if (!faltante) return nuevo > 0 ? { accion: 'crear', monto: nuevo } : { accion: 'nada' };
@@ -106,7 +106,7 @@
     if (nuevo === 0) return { accion: 'anular', monto: 0 };
     return { accion: 'ajustar', monto: nuevo };
   };
-  srv.corregirArqueoAdmin = async (a, { fecha, turno, datos, motivo }) => {
+  srv.corregirArqueoAdmin = async (a, { fecha, turno, datos, precios, motivo }) => {
     if (!srv.esAdmin()) throw new Error('Solo el administrador puede corregir un arqueo revisado.');
     if (!['aprobado', 'faltante_pendiente'].includes(a.estado) || a.deposito_id) throw new Error('Solo se corrigen arqueos aprobados o con faltante pendiente que no estén en un depósito.');
     motivo = String(motivo || '').trim();
@@ -120,7 +120,8 @@
       const d = ocupado(dia);
       if (d) throw new Error(`El ${U.fecha(dia)} ya está en el depósito ${d.codigo}. Anúlalo primero para corregir este arqueo.`);
     }
-    const cols = srv.columnasCalculo(prod, datos, a.precios);
+    precios = precios || a.precios;
+    const cols = srv.columnasCalculo(prod, datos, precios);
     const faltante = (await db().listar('faltantes', { eq: { arqueo_id: a.id } }))[0] || null;
     const plan = srv.planFaltanteCorreccion(faltante, cols.diferencia);
     if (plan.accion === 'bloqueado') throw new Error(plan.error);
@@ -128,7 +129,7 @@
     const mot = 'Corrección del administrador: ' + motivo;
     let act;
     try {
-      act = await db().actualizar('arqueos', a.id, { fecha, turno, turno_orden: S.ordenTurno(turno), datos, ...cols, estado, motivo_cambio: mot });
+      act = await db().actualizar('arqueos', a.id, { fecha, turno, turno_orden: S.ordenTurno(turno), datos, precios, ...cols, estado, motivo_cambio: mot });
     } catch (e) {
       if (/duplicate|unique|Ya existe/i.test(e.message)) throw new Error(`${a.operador_nombre} ya tiene otro arqueo de ${prod.nombre} el ${U.fecha(fecha)} turno ${turno}.`);
       throw e;
@@ -546,6 +547,39 @@
   };
   srv.emitirMemorandum = (m) => { soloAdmin(); return db().actualizar('memorandums', m.id, { estado: 'emitido', emitido_por: yo().nombre, motivo_cambio: 'Memorándum emitido' }); };
 
+  // Advertencias por errores de trabajo (solo las emite el administrador; Magaiber, 2026-12-16)
+  srv.tiposAdvertencia = () => db().listar('advertencias_tipos', { orden: [['orden', 'asc'], ['texto', 'asc']] });
+  srv.guardarTipoAdvertencia = async ({ id, texto, activo, orden }) => {
+    soloAdmin();
+    texto = String(texto || '').trim();
+    if (!texto) throw new Error('Escribe el tipo de error.');
+    const fila = { texto, activo: activo !== false, orden: C.n(orden) };
+    if (id) return db().actualizar('advertencias_tipos', id, { ...fila, motivo_cambio: 'Tipo de advertencia modificado' });
+    const tipos = await srv.tiposAdvertencia();
+    const igual = tipos.find((t) => t.texto.toLowerCase() === texto.toLowerCase());
+    if (igual) return igual;
+    return db().insertar('advertencias_tipos', { estacion_id: 1, ...fila, orden: fila.orden || tipos.length + 1, motivo_cambio: 'Tipo de advertencia agregado' });
+  };
+  srv.advertencias = (filtro = {}) => db().listar('advertencias', { eq: filtro, orden: [['fecha', 'desc'], ['codigo', 'desc']] });
+  // tipo = fila de la lista, o texto nuevo con agregarALista = true para sumarlo a la lista
+  srv.emitirAdvertencia = async ({ operador, arqueo, tipo, tipoNuevo, agregarALista, detalle, fecha }) => {
+    soloAdmin();
+    if (!operador) throw new Error('Elige el operador.');
+    if (!fecha) throw new Error('Indica la fecha.');
+    tipoNuevo = String(tipoNuevo || '').trim();
+    detalle = String(detalle || '').trim();
+    if (!tipo && !tipoNuevo) throw new Error('Elige el error de la lista o escríbelo.');
+    if (!tipo && agregarALista) tipo = await srv.guardarTipoAdvertencia({ texto: tipoNuevo });
+    const codigo = await srv.nuevoCodigo('advertencias', 'ADV');
+    return db().insertar('advertencias', {
+      estacion_id: 1, codigo, operador_id: operador.id, operador_nombre: operador.nombre, arqueo_id: arqueo ? arqueo.id : null,
+      tipo_id: tipo ? tipo.id : null, tipo_texto: tipo ? tipo.texto : tipoNuevo, detalle, fecha, emitido_por: yo().nombre,
+      motivo_cambio: 'Advertencia emitida',
+    });
+  };
+  srv.anularAdvertencia = (adv, motivo) => { soloAdmin(); return db().actualizar('advertencias', adv.id, { estado: 'anulada', motivo_cambio: 'Advertencia anulada: ' + motivoObligatorio(motivo) }); };
+  srv.entendidoAdvertencia = (adv) => db().actualizar('advertencias', adv.id, { visto_en: ahora(), motivo_cambio: 'El operador marcó «Entendido»' });
+
   // Atrasos y faltas al turno
   srv.novedades = (operadorId) => db().listar('asistencia_novedades', { ...(operadorId ? { eq: { operador_id: operadorId } } : {}), orden: [['fecha', 'desc']] });
   srv.registrarNovedad = async ({ operador, fecha, tipo, minutos, nota }) => {
@@ -558,13 +592,15 @@
 
   // Datos de un operador para el cálculo (RLS / filtro local ya limita al operador lo suyo)
   async function datosOperador(operadorId) {
-    const [arqueos, faltantes, memorandums, novedades] = await Promise.all([
+    const [arqueos, faltantes, memorandums, novedades, advertencias] = await Promise.all([
       db().listar('arqueos', { eq: { operador_id: operadorId } }),
       db().listar('faltantes', { eq: { operador_id: operadorId } }),
       db().listar('memorandums', { eq: { operador_id: operadorId } }),
       db().listar('asistencia_novedades', { eq: { operador_id: operadorId } }),
+      // Sin la migración 2026-12-16 la tabla no existe: se calcula sin advertencias
+      db().listar('advertencias', { eq: { operador_id: operadorId } }).catch(() => []),
     ]);
-    return { arqueos, faltantes, memorandums, novedades };
+    return { arqueos, faltantes, memorandums, novedades, advertencias };
   }
 
   // Desempeño de un operador en un contrato; mes = 'YYYY-MM' o vacío para todo el contrato

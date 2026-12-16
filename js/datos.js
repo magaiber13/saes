@@ -5,10 +5,10 @@
 (function () {
   const S = window.SAES; const U = S.u; const C = S.calc;
   const CFG = window.SAES_CONFIG || {};
-  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas', 'vales', 'contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres'];
+  const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas', 'vales', 'contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres', 'advertencias_tipos', 'advertencias'];
   const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas', 'vales', 'desempeno_cierres'];
   // Tablas del desempeño: solo el administrador las crea o modifica (migración 2026-12-15)
-  const SOLO_ADMIN = ['contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres'];
+  const SOLO_ADMIN = ['contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres', 'advertencias_tipos'];
   const pk = (t) => (t === 'precios' ? 'grupo' : 'id');
   const ahora = () => new Date().toISOString();
 
@@ -75,13 +75,12 @@
         return;
       }
     }
-    // Corrección del administrador en un arqueo ya revisado (igual que la migración 2026-12-11)
+    // Corrección del administrador en un arqueo ya revisado: el arqueo completo (igual que la migración 2026-12-16)
     const revisados = ['aprobado', 'faltante_pendiente'];
     if (r === 'administrador' && revisados.includes(antes.estado) && revisados.includes(nueva.estado) && !antes.deposito_id) {
       if (!/^Corrección del administrador: ./.test(nueva.motivo_cambio || '')) throw new Error('Indica el motivo de la corrección');
-      const editables = ['fecha', 'turno', 'turno_orden', 'datos', 'calculo', 'esperado', 'efectivo', 'pos', 'diferencia', 'monto_nac', 'diferencial', 'volumen', 'estado', 'resultado', 'updated_at', 'motivo_cambio'];
-      const resto = (d) => sin(d || {}, ['mangueras', 'glp']);
-      if (sin(nueva, editables) !== sin(antes, editables) || resto(nueva.datos) !== resto(antes.datos)) throw new Error('El administrador solo puede corregir la fecha, el turno y las lecturas');
+      const editables = ['fecha', 'turno', 'turno_orden', 'datos', 'precios', 'calculo', 'esperado', 'efectivo', 'pos', 'diferencia', 'monto_nac', 'diferencial', 'volumen', 'estado', 'resultado', 'updated_at', 'motivo_cambio'];
+      if (sin(nueva, editables) !== sin(antes, editables)) throw new Error('El administrador no puede cambiar el operador ni el producto del arqueo');
       const hayFaltante = S.calc.clasificar(nueva.diferencia) === 'faltante';
       if (nueva.estado === 'aprobado' && hayFaltante) throw new Error('Con la corrección hay faltante: el arqueo debe quedar con faltante pendiente');
       if (nueva.estado === 'faltante_pendiente' && !hayFaltante) throw new Error('Con la corrección ya no hay faltante: el arqueo debe quedar aprobado');
@@ -91,9 +90,30 @@
     throw new Error('Cambio no permitido: el arqueo está en estado ' + antes.estado);
   }
 
+  // Advertencias (igual que el trigger validar_advertencia de la migración 2026-12-16):
+  // el administrador emite y anula con motivo; el operador solo marca «Entendido» en las suyas.
+  function reglaAdvertencia(yo, op, antes, nueva) {
+    const r = yo && yo.activo ? yo.rol : null;
+    if (!r) throw new Error('Usuario no autorizado o desactivado');
+    if (op === 'DELETE') throw new Error('No se permite eliminar este registro');
+    if (op === 'INSERT') {
+      if (r !== 'administrador') throw new Error('Solo el administrador emite advertencias');
+      nueva.estado = 'emitida'; nueva.visto_en = null;
+      return;
+    }
+    const fijo = (o, k) => sin(o, [k, 'updated_at', 'motivo_cambio']);
+    if (r === 'administrador' && antes.estado === 'emitida' && nueva.estado === 'anulada' && fijo(nueva, 'estado') === fijo(antes, 'estado')) {
+      if (!/^Advertencia anulada: ./.test(nueva.motivo_cambio || '')) throw new Error('Indica el motivo de la anulación');
+      return;
+    }
+    if (antes.operador_id === yo.id && !antes.visto_en && nueva.visto_en && fijo(nueva, 'visto_en') === fijo(antes, 'visto_en')) { nueva.visto_en = ahora(); return; }
+    throw new Error('Cambio no permitido en la advertencia');
+  }
+
   function reglaEscritura(yo, tabla, op, antes, nueva) {
     const r = yo && yo.activo ? yo.rol : null;
     if (tabla === 'arqueos') return reglaArqueo(yo, op, antes, nueva);
+    if (tabla === 'advertencias') return reglaAdvertencia(yo, op, antes, nueva);
     if (tabla === 'auditoria') throw new Error('La auditoría no se puede modificar');
     if (op === 'DELETE') throw new Error('No se permite eliminar este registro');
     const admin = r === 'administrador';
@@ -121,6 +141,7 @@
     if (['arqueos', 'faltantes'].includes(tabla)) return filas.filter((f) => f.operador_id === yo.id);
     if (tabla === 'llamadas_atencion') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitida');
     if (tabla === 'memorandums') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitido');
+    if (tabla === 'advertencias') return filas.filter((f) => f.operador_id === yo.id && f.estado === 'emitida');
     if (['contratos_operador', 'asistencia_novedades'].includes(tabla)) return filas.filter((f) => f.operador_id === yo.id);
     if (SOLO_GESTOR.includes(tabla)) return [];
     return filas;
@@ -197,7 +218,7 @@
         if (tabla !== 'perfiles' || (yo && yo.rol === 'administrador')) reglaEscritura(yo, tabla, 'INSERT', null, nueva);
         if (tabla === 'arqueos' && db.arqueos.some((a) => a.operador_id === nueva.operador_id && a.fecha === nueva.fecha && a.turno === nueva.turno && a.producto_id === nueva.producto_id))
           throw new Error('Ya existe un arqueo tuyo para esa fecha, turno y producto.');
-        if (['llamadas_atencion', 'depositos', 'memorandums'].includes(tabla) && db[tabla].some((x) => x.codigo === nueva.codigo)) throw new Error('Código duplicado, intenta de nuevo.');
+        if (['llamadas_atencion', 'depositos', 'memorandums', 'advertencias'].includes(tabla) && db[tabla].some((x) => x.codigo === nueva.codigo)) throw new Error('Código duplicado, intenta de nuevo.');
         db[tabla].push(nueva);
         auditar(tabla, 'INSERT', null, nueva);
         guardar();

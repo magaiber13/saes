@@ -132,6 +132,8 @@
 
   // Tablas agregadas en la migración 2026-12-07 (estaciones, historial de precios, cierre diario, libro de ventas).
   // También completa los datos de demostración guardados con una versión anterior. Devuelve true si cambió algo.
+  const TIPOS_ADVERTENCIA = ['Sumó mal los cobros POS', 'Lecturas (metters) mal escritas', 'Lados A/B de la manguera al revés', 'Fecha o turno equivocado en el arqueo',
+    'Conteo de billetes mal hecho', 'Vales, calibración o consumo propio mal registrados', 'Litros a precio internacional mal registrados', 'Arqueo enviado tarde'];
   S.completarDemo = function (db) {
     let cambio = false;
     const ahora = new Date().toISOString();
@@ -147,6 +149,12 @@
     for (const t of ['contratos', 'contratos_operador', 'memorandums', 'asistencia_novedades', 'desempeno_cierres']) if (!db[t]) { db[t] = []; cambio = true; }
     if (!db.faltas_catalogo) {
       db.faltas_catalogo = FALTAS.map(([texto, nivel], i) => ({ id: U.uuid(), estacion_id: 1, texto, nivel, activo: true, orden: i + 1, created_at: ahora, updated_at: ahora }));
+      cambio = true;
+    }
+    // Advertencias (migración 2026-12-16)
+    if (!db.advertencias) { db.advertencias = []; cambio = true; }
+    if (!db.advertencias_tipos) {
+      db.advertencias_tipos = TIPOS_ADVERTENCIA.map((texto, i) => ({ id: U.uuid(), estacion_id: 1, texto, activo: true, orden: i + 1, created_at: ahora, updated_at: ahora }));
       cambio = true;
     }
     if (!db.desempeno_config) { db.desempeno_config = [{ id: 1, estacion_id: 1, config: U.copia(S.desempeno.DEFAULT_CONFIG), created_at: ahora, updated_at: ahora }]; cambio = true; }
