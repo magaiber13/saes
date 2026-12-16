@@ -386,11 +386,15 @@
       const deposito = redondearArriba10(montoL);
       const arqs = (e.arqueos || []).filter((a) => prodPorId[a.producto_id] && prodPorId[a.producto_id].grupo_deposito === g);
       const suma = (f) => r3(arqs.reduce((s, a) => s + n(f(a.calculo || {})), 0));
-      const litrosIntl = suma((c) => c.intl), litrosRef = suma((c) => c.refLitros);
+      // Litros a precio internacional / referencial: los de Arq. General D. (con corrección) si vienen; si no, los de los arqueos
+      const litrosIntl = sal.intl !== undefined && !vacio(sal.intl) ? r3(n(sal.intl)) : suma((c) => c.intl);
+      const litrosRef = sal.refLitros !== undefined && !vacio(sal.refLitros) ? r3(n(sal.refLitros)) : suma((c) => c.refLitros);
       const difIntl = pr.intl ? r2(litrosIntl * (n(pr.intl) - nac)) : 0;
       const difRef = pr.ref ? r2(litrosRef * (n(pr.ref) - nac)) : 0;
       const diferencial = r2(difIntl + difRef);
-      const pos = r2(arqs.reduce((s, a) => s + n(a.pos), 0));
+      const posDia = (e.pos || {})[g];
+      const pos = posDia !== undefined && !vacio(posDia) ? r2(n(posDia)) : r2(arqs.reduce((s, a) => s + n(a.pos), 0));
+      const otrosDia = (e.otros || {})[g];
       const fact = (e.facturado || {})[g];
       // Pago anticipado cobrado (y facturado) ese día: el libro de ventas lo trae, pero no es venta de combustible del día
       const pagoAnt = r2(Math.max(0, n((e.pagosAnticipados || {})[g])));
@@ -398,6 +402,8 @@
       porGrupo[g] = {
         grupo: g, precio: nac, total, salidas, totalSalidas, vendido,
         monto: r2(montoL), deposito, redondeo: r2(deposito - montoL),
+        // OTROS INGRESOS (col. G del Excel): el redondeo, salvo que se haya corregido a mano
+        otros: otrosDia !== undefined && otrosDia !== null && !vacio(otrosDia) ? r2(n(otrosDia)) : r2(deposito - montoL),
         litrosIntl, litrosRef, difIntl, difRef, diferencial, pos, efectivo: r2(deposito - pos),
         sugerido: { calibracion: suma((c) => c.calibracion), muestras: suma((c) => c.muestras), consumo: suma((c) => c.consumo), vales: suma((c) => c.vales) },
         arqueos: arqs.length,

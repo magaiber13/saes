@@ -271,5 +271,24 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   verdad('armarDia boleta corregida', a9.boletas.gasolina.numero === '85230572');
 }
 
+// ===================== Arq. General central: calcularCierre con intl / POS / otros corregibles =====================
+{
+  const prodsK = [{ id: 'ge1', tipo: 'liquido', grupo_deposito: 'gasolina' }];
+  const base = { productos: prodsK, mangueras: [{ producto_id: 'ge1', disp: 'GE1', lado: 'A', ini: '0', fin: '1000' }], precios: { gasolina: { nac: 6.96, intl: 8.68 } },
+    arqueos: [{ producto_id: 'ge1', pos: 20, calculo: { intl: 30 } }] };
+  const k1 = C.calcularCierre({ ...base, salidas: { gasolina: { intl: 100 } } });
+  igual('calcularCierre intl corregido da el diferencial', k1.porGrupo.gasolina.diferencial, 172);
+  igual('calcularCierre intl no resta del vendido', k1.porGrupo.gasolina.vendido, 1000);
+  igual('calcularCierre intl no resta del monto', k1.porGrupo.gasolina.monto, 6960);
+  const k2 = C.calcularCierre({ ...base, pos: { gasolina: 50 } });
+  igual('calcularCierre POS corregido', k2.porGrupo.gasolina.pos, 50);
+  const k3 = C.calcularCierre({ ...base, otros: { gasolina: -0.05 } });
+  igual('calcularCierre otros ingresos corregido', k3.porGrupo.gasolina.otros, -0.05);
+  const k4 = C.calcularCierre({ ...base, otros: { gasolina: null } });
+  igual('calcularCierre otros ingresos automático = redondeo', k4.porGrupo.gasolina.otros, k4.porGrupo.gasolina.redondeo);
+  const k5 = C.calcularCierre({ ...base, salidas: { gasolina: { post_pago: 10 } } });
+  igual('calcularCierre post-pago resta del vendido', k5.porGrupo.gasolina.vendido, 990);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
