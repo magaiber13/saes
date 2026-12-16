@@ -81,7 +81,7 @@
       (prod.dispensadores || []).forEach((d) => d.mangueras.forEach((l) => datos.mangueras.push({ disp: d.id, lado: l, ini: '', fin: '' })));
     }
 
-    const preciosHtml = modo === 'revision' ? `
+    const preciosHtml = modo === 'revision' || modo === 'correccion' ? `
       <section class="bloque">
         <h3>Precios usados en este arqueo</h3>
         <p class="ayuda">Se guardaron al crear el arqueo. Cámbialos solo si el precio registrado era incorrecto; el cambio queda en la auditoría.</p>
@@ -274,8 +274,8 @@
       set('res-texto', r.resultado === 'cuadrado' ? 'Arqueo cuadrado' : r.resultado === 'tolerancia' ? 'Cuadrado (diferencia menor)' : r.resultado === 'sobrante' ? 'Sobrante' : 'Faltante');
       set('diferencia', U.bs(Math.abs(r.diferencia)));
       $('[data-r="resultado-caja"]').className = 'resultado-arqueo ' + r.resultado;
-      $('[data-r="aviso-faltante"]').hidden = !(r.resultado === 'faltante' && !String(d.justificacion || '').trim());
-      $('[data-r="bloque-derivar"]').hidden = r.resultado !== 'faltante';
+      $('[data-r="aviso-faltante"]').hidden = modo === 'correccion' || !(r.resultado === 'faltante' && !String(d.justificacion || '').trim());
+      $('[data-r="bloque-derivar"]').hidden = r.resultado !== 'faltante' || modo === 'correccion'; // en la corrección del admin el faltante se ajusta solo
       $('[data-r="derivar-detalle"]').hidden = !(r.resultado === 'faltante' && d.derivarA);
       const avisos = C.compararConCierre(prod, d);
       const av = $('[data-r="avisos-cierre"]');
@@ -359,6 +359,7 @@
     }
     function mostrarOrigen() {
       const c = datos.cierreAnterior;
+      if (modo === 'correccion') { $('[data-r="origen"]').textContent = ''; return; }
       $('[data-r="origen"]').textContent = c ? `Lecturas iniciales tomadas del cierre del ${U.fecha(c.fecha)} · ${c.turno} · ${c.operador}.` : 'Sin cierre anterior registrado para este producto: escribe las lecturas iniciales.';
     }
 

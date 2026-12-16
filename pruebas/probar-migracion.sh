@@ -20,7 +20,7 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 SQL
 $PSQL -f "$RAIZ/supabase/esquema.sql" >/dev/null
 for f in $(ls "$RAIZ"/supabase/migracion_*.sql | sort); do
-  case "$f" in *desempeno*) continue;; esac
+  case "$f" in *desempeno*|*advertencias*) continue;; esac
   $PSQL -f "$f" >/dev/null
 done
 
@@ -76,3 +76,74 @@ do $$ declare a public.arqueos%rowtype; begin
 end $$;
 SQL
 echo "OK: migración de desempeño probada"
+
+# ---------------------------------------------------------------------
+# Migración 2026-12-16: corrección completa del arqueo y advertencias (dos veces)
+$PSQL -f "$RAIZ/supabase/migracion_2026-12-16_advertencias.sql" >/dev/null
+$PSQL -f "$RAIZ/supabase/migracion_2026-12-16_advertencias.sql" >/dev/null
+
+$PSQL <<'SQL'
+do $$ declare n int; begin
+  select count(*) into n from public.advertencias_tipos; if n <> 8 then raise exception 'Tipos: %', n; end if;
+  select count(*) into n from public.desempeno_config where config->'variables' ? 'advertencias'; if n <> 1 then raise exception 'Variable advertencias'; end if;
+end $$;
+
+-- Arqueo 2: el operador lo envía, se aprueba y el administrador corrige el POS, los billetes y los precios
+set test.uid = '00000000-0000-0000-0000-00000000000b';
+insert into public.arqueos (id, operador_nombre, fecha, turno, producto_id, estado, precios, datos, pos, efectivo, diferencia)
+  values ('10000000-0000-0000-0000-000000000002', 'Op', '2026-12-03', 'Tarde', (select id from public.productos order by orden limit 1), 'enviado',
+          '{"nac": 3.74}', '{"pos": 150, "posDetalle": [100, 50], "cortes": {"100": 1}}', 150, 100, 0);
+set test.uid = '00000000-0000-0000-0000-00000000000a';
+update public.arqueos set estado = 'en_revision' where id = '10000000-0000-0000-0000-000000000002';
+update public.arqueos set estado = 'aprobado' where id = '10000000-0000-0000-0000-000000000002';
+update public.arqueos set datos = '{"pos": 50, "posDetalle": [50], "cortes": {"100": 1}}', pos = 50, precios = '{"nac": 3.75}',
+       diferencia = -100, estado = 'faltante_pendiente', motivo_cambio = 'Corrección del administrador: sumó mal el POS'
+ where id = '10000000-0000-0000-0000-000000000002';
+do $$ declare a public.arqueos%rowtype; begin
+  select * into a from public.arqueos where id = '10000000-0000-0000-0000-000000000002';
+  if a.pos <> 50 or a.estado <> 'faltante_pendiente' or a.resultado <> 'faltante_pendiente' or a.correcciones <> 1 then raise exception 'Corrección de POS: % % %', a.pos, a.estado, a.correcciones; end if;
+end $$;
+-- Sin motivo, o cambiando el producto, no se permite
+do $$ begin
+  begin
+    update public.arqueos set pos = 40, motivo_cambio = null where id = '10000000-0000-0000-0000-000000000002';
+    raise exception 'NO_FALLO';
+  exception when others then if sqlerrm not like '%motivo%' then raise; end if; end;
+  begin
+    update public.arqueos set producto_id = (select id from public.productos order by orden desc limit 1), motivo_cambio = 'Corrección del administrador: x'
+     where id = '10000000-0000-0000-0000-000000000002';
+    raise exception 'NO_FALLO';
+  exception when others then if sqlerrm not like '%producto%' then raise; end if; end;
+end $$;
+
+-- Advertencias: el administrador emite; el operador la ve y marca «Entendido»; el admin la anula
+insert into public.advertencias (id, codigo, operador_id, operador_nombre, arqueo_id, tipo_texto, detalle, fecha, emitido_por)
+  values ('20000000-0000-0000-0000-000000000001', 'ADV-2026-001', '00000000-0000-0000-0000-00000000000b', 'Op',
+          '10000000-0000-0000-0000-000000000002', 'Sumó mal los cobros POS', 'Revise la suma', '2026-12-16', 'Admin');
+set test.uid = '00000000-0000-0000-0000-00000000000b';
+do $$ begin
+  begin
+    insert into public.advertencias (codigo, operador_id, operador_nombre, tipo_texto, fecha) values ('ADV-2026-002', '00000000-0000-0000-0000-00000000000b', 'Op', 'x', '2026-12-16');
+    raise exception 'NO_FALLO';
+  exception when others then if sqlerrm not like '%administrador%' then raise; end if; end;
+  begin
+    update public.advertencias set detalle = 'otra cosa' where id = '20000000-0000-0000-0000-000000000001';
+    raise exception 'NO_FALLO';
+  exception when others then if sqlerrm not like '%no permitido%' then raise; end if; end;
+end $$;
+update public.advertencias set visto_en = now(), motivo_cambio = 'Entendido' where id = '20000000-0000-0000-0000-000000000001';
+set test.uid = '00000000-0000-0000-0000-00000000000a';
+do $$ begin
+  begin
+    update public.advertencias set estado = 'anulada', motivo_cambio = 'sin prefijo' where id = '20000000-0000-0000-0000-000000000001';
+    raise exception 'NO_FALLO';
+  exception when others then if sqlerrm not like '%motivo%' then raise; end if; end;
+end $$;
+update public.advertencias set estado = 'anulada', motivo_cambio = 'Advertencia anulada: se emitió por error' where id = '20000000-0000-0000-0000-000000000001';
+do $$ declare x public.advertencias%rowtype; n int; begin
+  select * into x from public.advertencias where id = '20000000-0000-0000-0000-000000000001';
+  if x.visto_en is null or x.estado <> 'anulada' then raise exception 'Advertencia: % %', x.visto_en, x.estado; end if;
+  select count(*) into n from public.auditoria where tabla = 'advertencias'; if n < 3 then raise exception 'Auditoría de advertencias: %', n; end if;
+end $$;
+SQL
+echo "OK: migración de advertencias probada"

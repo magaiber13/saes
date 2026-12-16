@@ -8,6 +8,7 @@ function igual(nombre, real, esperado) {
 }
 function verdad(nombre, cond) { if (cond) { ok++; console.log('✓', nombre); } else { fallos++; console.log('✗', nombre); } }
 const cfg = JSON.parse(JSON.stringify(D.DEFAULT_CONFIG));
+cfg.variables.advertencias.activa = false; // las pruebas de abajo se escribieron antes de esta variable (ver «Advertencias» al final)
 const v = (res, id) => res.variables.find((x) => x.id === id);
 
 // --- puntosLineal
@@ -87,6 +88,16 @@ const r2 = D.calcular({ ...entrada, config: cfg2 });
 igual('precisión sin devoluciones = promedio de 50 y 50', r2.grupos.precision, 50);
 verdad('variable desactivada no aparece', !v(r2, 'devoluciones'));
 igual('puntaje de r1 (precisión 50, puntualidad 100, cumplimiento 100)', r1.puntaje, 80);
+
+// --- Advertencias (2026-12-16): cuentan las emitidas del período; 0 = 100 puntos, 5 = 0 puntos
+const cfgA = JSON.parse(JSON.stringify(D.DEFAULT_CONFIG));
+const adv = (estado, fecha) => ({ estado, fecha: fecha || '2026-12-05' });
+const rAd = D.calcular({ ...entrada, config: cfgA, advertencias: [adv('emitida'), adv('emitida'), adv('anulada'), adv('emitida', '2026-11-30')] });
+igual('advertencias: solo las emitidas del período', v(rAd, 'advertencias').valor, 2);
+igual('advertencias: 2 de 5 = 60 puntos', v(rAd, 'advertencias').puntos, 60);
+verdad('advertencias en el grupo precisión', v(rAd, 'advertencias').grupo === 'precision');
+igual('sin advertencias = 100 puntos', v(D.calcular({ ...entrada, config: cfgA }), 'advertencias').puntos, 100);
+verdad('config guardada sin la variable no la calcula', !D.calcular({ ...entrada, config: { ...cfgA, variables: { ...cfgA.variables, advertencias: undefined } }, advertencias: [adv('emitida')] }).variables.some((x) => x.id === 'advertencias'));
 
 // --- Ranking, período y plantilla
 const rk = D.ranking([{ operador: 'A', resultado: { sinDatos: true, puntaje: null } }, { operador: 'B', resultado: { puntaje: 70 } }, { operador: 'C', resultado: { puntaje: 90 } }]);

@@ -19,6 +19,7 @@
       faltantes_frec: { grupo: 'precision', peso: 1, bueno: 0, malo: 10, activa: true },
       faltantes_monto: { grupo: 'precision', peso: 1, bueno: 0, malo: 20, activa: true },
       devoluciones: { grupo: 'precision', peso: 1, bueno: 0, malo: 10, activa: true },
+      advertencias: { grupo: 'precision', peso: 1, bueno: 0, malo: 5, activa: true },
       fuera_plazo: { grupo: 'puntualidad', peso: 1, bueno: 0, malo: 30, activa: true },
       asistencia: { grupo: 'puntualidad', peso: 1, bueno: 0, malo: 3, activa: true },
       dias_pago: { grupo: 'cumplimiento', peso: 1, bueno: 1, malo: 30, activa: true },
@@ -35,6 +36,7 @@
     faltantes_frec: { t: 'Arqueos con faltante', u: '% de los arqueos' },
     faltantes_monto: { t: 'Monto faltante', u: 'Bs por cada Bs 10.000' },
     devoluciones: { t: 'Arqueos devueltos o corregidos', u: '% de los arqueos' },
+    advertencias: { t: 'Advertencias por errores', u: 'advertencias' },
     fuera_plazo: { t: 'Arqueos enviados fuera de plazo', u: '% de los arqueos' },
     asistencia: { t: 'Atrasos y faltas al turno', u: 'por mes trabajado' },
     dias_pago: { t: 'Días para pagar faltantes', u: 'días en promedio' },
@@ -73,7 +75,7 @@
   }
 
   /* Calcula el desempeño de UN operador con sus datos ya filtrados */
-  function calcular({ arqueos = [], faltantes = [], memorandums = [], novedades = [], config, desde, hasta, hoy }) {
+  function calcular({ arqueos = [], faltantes = [], memorandums = [], advertencias = [], novedades = [], config, desde, hasta, hoy }) {
     const cfg = config || DEFAULT_CONFIG;
     const hoyF = hoy || new Date().toISOString().slice(0, 10);
     const revisados = arqueos.filter((a) => REVISADOS.includes(a.estado) && enRango(a.fecha, desde, hasta));
@@ -92,6 +94,7 @@
     const atrasos = nov.filter((x) => x.tipo === 'atraso').length, faltas = nov.filter((x) => x.tipo === 'falta').length;
     const memos = memorandums.filter((m) => m.estado === 'emitido' && enRango(m.fecha, desde, hasta));
     res.alertaGrave = memos.some((m) => m.nivel === 'grave');
+    const advs = advertencias.filter((x) => x.estado === 'emitida' && enRango(x.fecha, desde, hasta));
     const ptsMemo = memos.reduce((s, m) => s + n((cfg.puntos_nivel || {})[m.nivel]), 0);
     const diasPago = faltantes
       .filter((f) => f.estado !== 'anulado')
@@ -104,6 +107,7 @@
       faltantes_frec: [pct(conFaltante.length, N), `${conFaltante.length} de ${N} arqueos con faltante`],
       faltantes_monto: [esperado ? (montoFalt / esperado) * 10000 : 0, `Bs ${r2(montoFalt).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} de faltante`],
       devoluciones: [pct(devueltos, N), `${devueltos} de ${N} arqueos devueltos o corregidos`],
+      advertencias: [advs.length, `${advs.length} advertencia(s) emitida(s)`],
       fuera_plazo: [pct(tarde, conPlazo.length), `${tarde} de ${conPlazo.length} arqueos fuera de plazo`],
       asistencia: [meses.size ? (atrasos + faltas * n(cfg.falta_equivale)) / meses.size : 0, `${atrasos} atraso(s) y ${faltas} falta(s) en ${meses.size} mes(es)`],
       dias_pago: diasPago.length ? [diasPago.reduce((s, d) => s + d, 0) / diasPago.length, `${diasPago.length} faltante(s)`] : [null, 'Sin faltantes'],

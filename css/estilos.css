@@ -483,3 +483,6 @@ section.aviso-derivado p { margin: 6px 0; }
 .tabla-deposito .celda-edit.ajustado .volver{display:inline-block}
 .tabla-falt input{width:100%} .tabla-falt td.num input{width:8.5rem;text-align:right}
 .txt-morado{color:var(--morado)}
+/* Advertencias (2026-12-16) */
+.tabla tr.resaltada td { background: #fef9c3; }
+.aviso-advertencia { display: block; border-left: 4px solid #d97706; background: #fffbeb; padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; color: var(--texto); text-decoration: none; font-weight: 600; }
