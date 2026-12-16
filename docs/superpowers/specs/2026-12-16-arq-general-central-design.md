@@ -17,8 +17,16 @@ pueda corregir cualquier cosa, y que sus correcciones se queden.
 2. **Datos automáticos por celda:**
    - INICIO de cada manguera = FINAL del día anterior (como la fórmula `C67 = D4`).
    - FINAL = lectura final del último arqueo del operador ese día, de esa manguera.
-   - PRE PAGOS (vales), PRUEBAS MANGUERA y CONSUMO PROPIO = suma de los arqueos de operadores del día.
-   - Litros a precio internacional = suma de los arqueos de operadores del día (alimenta VTA. PREC. INT.).
+   - Tabla de salidas por producto con estos nombres. Columnas que vienen siempre: **PREPAGO**,
+     **CONSUMO PROPIO**, **CALIBRACIÓN** y **PRECIO INTERNACIONAL** (litros). Columnas opcionales, que
+     aparecen cuando haya datos o cuando se agreguen a mano: **POST-PAGO**, **MUESTRAS ANH** y
+     **PRECIO REFERENCIAL** (litros). Todas salen de los arqueos de operadores del día, salvo POST-PAGO,
+     que se escribe a mano. PRECIO INTERNACIONAL y PRECIO REFERENCIAL alimentan VTA. PREC. INT.
+   - **Formulario del arqueo del operador** (casillas de litros): por defecto muestra *Prepago*,
+     *Consumo propio*, *Calibración* y *Precio internacional*; con un botón "agregar" aparecen
+     *Post-pago*, *Muestras ANH* y *Precio referencial* cuando haya. Post-pago es casilla nueva en el
+     arqueo; si el operador la llena, pasa sola a POST-PAGO de Arq. General D. *(Falta confirmar si el
+     post-pago se descuenta de lo que el operador debe entregar, como los vales.)*
    - POS = suma del POS de los arqueos de operadores del día por producto → columna **MONTO ATC** (I60–I62).
 3. **Todo corregible:** cualquier celda de datos se puede sobrescribir. Lo corregido manda sobre lo
    automático y no se pierde cuando cambian los arqueos.
@@ -34,7 +42,7 @@ pueda corregir cualquier cosa, y que sus correcciones se queden.
 
 ## Lo que no se hace
 
-- No se cambia el formulario ni los cálculos del arqueo del operador.
+- No se cambian los cálculos del arqueo del operador, salvo lo que se decida sobre post-pago.
 - No se calculan las lecturas de las 0:00 con el libro de ventas (decidido el 2026-12-16: basta el
   final del último turno, él corrige).
 - GLP no entra en esta hoja (va en su propia planilla).
@@ -121,11 +129,11 @@ correcciones: {
 
 ## Decisiones de Claude (a revisar)
 
-1. Pueden corregir el administrador y el supervisor (como el cierre diario hoy); el operador solo ve su arqueo.
-2. Corregir una celda no pide motivo; queda registrado quién, cuándo y el valor anterior (auditoría).
-3. Un día "cerrado" sigue mostrando lo que digan los arqueos y las correcciones; cerrar solo marca el día como revisado.
-4. Depósitos ya guardados no cambian solos (ver arriba).
-5. POST PAGOS sigue a mano (el operador no lo registra).
+1. Pueden corregir el administrador y el supervisor; el operador solo ve su arqueo. *(Aprobado por Magaiber.)*
+2. Corregir una celda no pide motivo; queda registrado quién, cuándo y el valor anterior. *(Aprobado.)*
+3. Se quita "cerrar el día": la hoja siempre está viva y editable, como el Excel. *(Propuesto, falta confirmar.)*
+4. Depósitos ya guardados no cambian solos; muestran aviso con la diferencia y botón para actualizar con motivo. *(Propuesto, falta confirmar.)*
+5. Columnas de salidas por defecto y opcionales, con los nombres de arriba. *(Pedido por Magaiber.)*
 
 ## Para quien lo construya
 
