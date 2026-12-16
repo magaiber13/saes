@@ -62,13 +62,20 @@
   srv.iniciarRevision = (a) => db().actualizar('arqueos', a.id, { estado: 'en_revision', revisor_id: yo().id, revisor_nombre: yo().nombre, revision_inicio: ahora(), motivo_cambio: 'Inicio de revisión' });
 
   // Correcciones del supervisor durante la revisión (quedan en auditoría con su motivo)
-  srv.guardarRevision = async (a, { datos, precios, observacion, motivo, estado }) => {
+  // También la fecha y el turno (Magaiber, 2026-12-16)
+  srv.guardarRevision = async (a, { datos, precios, fecha, turno, observacion, motivo, estado }) => {
     const prod = srv.producto(a.producto_id);
     const cols = srv.columnasCalculo(prod, datos, precios);
-    return db().actualizar('arqueos', a.id, {
-      datos, precios, ...cols, observacion_supervisor: observacion || null, estado: estado || 'en_revision',
-      revisor_id: yo().id, revisor_nombre: yo().nombre, motivo_cambio: motivo,
-    });
+    fecha = fecha || a.fecha; turno = turno || a.turno;
+    try {
+      return await db().actualizar('arqueos', a.id, {
+        datos, precios, ...cols, fecha, turno, turno_orden: S.ordenTurno(turno), observacion_supervisor: observacion || null, estado: estado || 'en_revision',
+        revisor_id: yo().id, revisor_nombre: yo().nombre, motivo_cambio: motivo,
+      });
+    } catch (e) {
+      if (/duplicate|unique|Ya existe/i.test(e.message)) throw new Error(`${a.operador_nombre} ya tiene otro arqueo de ${prod.nombre} el ${U.fecha(fecha)} turno ${turno}.`);
+      throw e;
+    }
   };
 
   srv.aprobar = (a, cambios) => srv.guardarRevision(a, { ...cambios, estado: 'aprobado' });
@@ -153,6 +160,8 @@
     return { act, faltante, plan };
   };
 
+  // Motivo de la devolución mientras el operador no lo vuelva a enviar (lo ve en Inicio y en el arqueo)
+  srv.motivoDevolucion = (a) => (a && a.estado === 'enviado' && /^Devuelto al operador: /.test(a.motivo_cambio || '') ? a.motivo_cambio.replace(/^Devuelto al operador: /, '') : '');
   srv.devolver = (a, motivo) => db().actualizar('arqueos', a.id, { estado: 'enviado', motivo_cambio: 'Devuelto al operador: ' + motivo });
 
   // Saldo de un faltante: lo que falta pagar menos lo derivado a otros operadores

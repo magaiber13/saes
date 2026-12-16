@@ -87,7 +87,8 @@
     const conFaltante = revisados.filter((a) => a.resultado === 'faltante_pendiente');
     const montoFalt = conFaltante.reduce((s, a) => s + Math.max(0, -n(a.diferencia)), 0);
     const esperado = revisados.reduce((s, a) => s + n(a.esperado), 0);
-    const devueltos = revisados.filter((a) => n(a.devoluciones) > 0 || n(a.correcciones) > 0).length;
+    // Devuelto al operador, corregido por el supervisor en la revisión (error del operador) o corregido por el administrador
+    const devueltos = revisados.filter((a) => n(a.devoluciones) > 0 || n(a.correcciones) > 0 || n(a.correcciones_revision) > 0).length;
     const conPlazo = revisados.map((a) => ({ a, lim: limiteEnvio(a.fecha, a.turno, cfg) })).filter((x) => x.lim && x.a.enviado_en);
     const tarde = conPlazo.filter((x) => new Date(x.a.enviado_en) > x.lim).length;
     const nov = novedades.filter((x) => enRango(x.fecha, desde, hasta));

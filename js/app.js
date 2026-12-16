@@ -355,6 +355,7 @@
           <div class="kpi azul"><span>Enviados (puedes corregir)</span><b>${cuenta('enviado')}</b></div>
           <a class="kpi rojo" href="#/faltantes"><span>Mis faltantes pendientes</span><b>${falts.length}</b><small>${U.bs(montoFalt)}</small></a>
         </div>
+        ${arqs.filter((a) => S.srv.motivoDevolucion(a)).map((a) => `<a class="aviso-devuelto" href="#/arqueo/editar/${a.id}">↩️ El supervisor te devolvió el arqueo de <b>${U.esc(S.srv.nombreProducto(a.producto_id))}</b> del ${U.fecha(a.fecha)} · ${U.esc(a.turno)}. Corrige: <i>${U.esc(S.srv.motivoDevolucion(a))}</i>. Toca aquí para corregirlo y volver a enviarlo.</a>`).join('')}
         ${(() => { const n = advs.filter((x) => x.estado === 'emitida' && !x.visto_en).length; return n ? `<a class="aviso-advertencia" href="#/advertencias">⚠️ Tienes ${n === 1 ? 'una advertencia nueva' : n + ' advertencias nuevas'} del administrador. Toca aquí para leer${n === 1 ? 'la' : 'las'} y marcar «Entendido».</a>` : ''; })()}
         ${(() => { const r = falts.filter((f) => f.origen === 'derivacion'); return r.length ? `<a class="aviso-derivado" href="#/faltantes">Te derivaron ${r.length === 1 ? 'una deuda' : r.length + ' deudas'} de otro operador (${U.bs(r.reduce((s, f) => s + S.srv.saldoFaltante(f), 0))}). Toca aquí para ver quién y por qué.</a>` : ''; })()}
         <section class="tarjeta"><h2>Mis últimos arqueos</h2>${U.tabla(cols, mios.map(fila), { vacio: 'Todavía no registraste arqueos.' })}</section>`;
