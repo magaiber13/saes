@@ -438,6 +438,88 @@
     return { mangueras, salidas, boletas: {} };
   };
 
+  /* ===================== Arq. General D. central (2026-12-16) =====================
+     Cada día se arma en vivo con C.armarDia: INICIO = FINAL del día anterior, FINAL / salidas / POS de los arqueos,
+     y encima las correcciones de admin/supervisor guardadas celda por celda en cierres_diarios.datos.correcciones. */
+  const productosArq = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && (p.dispensadores || []).length);
+  // Cierres viejos (antes del 2026-12-16) guardaban ini/fin y salidas completas: lo que difiere de lo automático cuenta como corrección
+  const correccionesDe = (cierre, auto) => {
+    if (!cierre) return {};
+    const d = cierre.datos || {};
+    if (d.correcciones) return d.correcciones;
+    const out = {};
+    const marca = { por: cierre.creado_por_nombre || 'Cierre anterior', en: cierre.updated_at || cierre.created_at };
+    (d.mangueras || []).forEach((m) => ['ini', 'fin'].forEach((k) => {
+      const a = auto.mangueras.find((x) => x.producto_id === m.producto_id && x.disp === m.disp && x.lado === m.lado);
+      if (!a || C.vacio(m[k])) return;
+      if (C.vacio(a.auto[k]) || Math.abs(C.n(m[k]) - C.n(a.auto[k])) > 0.0005) out[C.claveManguera(m.producto_id, m.disp, m.lado, k)] = { valor: C.n(m[k]), ...marca };
+    }));
+    Object.entries(d.salidas || {}).forEach(([g, sal]) => Object.entries(sal || {}).forEach(([k, v]) => {
+      const au = ((auto.auto.salidas || {})[g] || {})[k];
+      if (C.SALIDAS_DIA.includes(k) && !C.vacio(v) && Math.abs(C.n(v) - C.n(au)) > 0.0005) out[`s|${g}|${k}`] = { valor: C.n(v), ...marca };
+    }));
+    Object.entries(d.boletas || {}).forEach(([g, b]) => Object.entries(b || {}).forEach(([k, v]) => { if (!C.vacio(v)) out[`b|${g}|${k}`] = { valor: String(v), ...marca }; }));
+    return out;
+  };
+  srv.armarDiaDe = (fecha, arqueosDia, cierre, finalesAnteriores) => {
+    const base = { fecha, productos: productosArq(), arqueos: arqueosDia, finalesAnteriores };
+    const auto = C.armarDia({ ...base, correcciones: {} });
+    const correcciones = correccionesDe(cierre, auto);
+    return { armado: C.armarDia({ ...base, correcciones }), correcciones };
+  };
+  // Arma todos los días de un rango. Para el INICIO del primer día busca hacia atrás (hasta 40 días) el último FINAL conocido.
+  srv.cargarRango = async (desde, hasta) => {
+    const previo = U.sumarDias(desde, -40);
+    const [arqs, cierres, ventas] = await Promise.all([
+      db().listar('arqueos', { desde: { fecha: previo }, hasta: { fecha: hasta } }),
+      db().listar('cierres_diarios', { desde: { fecha: previo }, hasta: { fecha: hasta } }),
+      db().listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
+    ]);
+    const validos = arqs.filter((a) => a.estado !== 'borrador');
+    const conDatos = new Set([...validos.map((a) => a.fecha), ...cierres.map((c) => c.fecha)]);
+    const antes = [...conDatos].filter((f) => f < desde).sort();
+    const inicio = antes.length ? antes[0] : desde;
+    let finales = {};
+    const dias = {}, orden = [];
+    U.diasEntre(inicio, hasta).forEach((f) => {
+      const cierre = cierres.find((c) => c.fecha === f) || null;
+      const arqueos = validos.filter((a) => a.fecha === f);
+      const { armado, correcciones } = srv.armarDiaDe(f, arqueos, cierre, finales);
+      finales = { ...finales, ...C.finalesDe(armado) };
+      if (f < desde) return;
+      const facturado = srv.llenarFacturado({}, ventas.filter((v) => v.fecha === f));
+      const precios = srv.preciosCierre(f);
+      const calc = srv.calcularCierre(f, armado, arqueos, facturado);
+      dias[f] = { fecha: f, cierre, armado, correcciones, arqueos, facturado, precios, calc, pendientes: arqs.filter((a) => a.fecha === f && ['borrador', 'enviado', 'en_revision'].includes(a.estado)) };
+      orden.push(f);
+    });
+    return { dias, orden };
+  };
+  // Guarda (o quita, con valor vacío) la corrección de una celda. Nunca toca los arqueos de los operadores.
+  srv.corregirCelda = async (fecha, clave, valor, anterior) => {
+    if (!srv.esGestor || !srv.esGestor()) throw new Error('Solo el administrador o el supervisor pueden corregir Arq. General D.');
+    const filas = await db().listar('cierres_diarios', { eq: { fecha } });
+    const cierre = filas[0] || null;
+    let correcciones = {};
+    if (cierre) {
+      const d = cierre.datos || {};
+      if (d.correcciones) correcciones = U.copia(d.correcciones);
+      else {
+        // cierre con el formato viejo: se convierte una sola vez a correcciones
+        const previo = await srv.cargarRango(fecha, fecha);
+        correcciones = U.copia((previo.dias[fecha] || {}).correcciones || {});
+      }
+    }
+    const vacio = valor === null || valor === undefined || String(valor).trim() === '';
+    const esTexto = clave.startsWith('b|');
+    const txt = vacio ? 'automático' : esTexto ? String(valor).trim() : C.numMano(valor);
+    if (vacio) delete correcciones[clave];
+    else correcciones[clave] = { valor: txt, por: yo().nombre, en: ahora(), anterior: anterior === undefined ? null : anterior };
+    const motivo = `Arq. General D. ${U.fecha(fecha)}: ${clave} → ${txt}`;
+    if (cierre) return db().actualizar('cierres_diarios', cierre.id, { datos: { ...(cierre.datos || {}), correcciones }, motivo_cambio: motivo });
+    return db().insertar('cierres_diarios', { estacion_id: 1, fecha, estado: 'borrador', datos: { correcciones }, calculo: {}, deposito_total: 0, creado_por_nombre: yo().nombre, motivo_cambio: motivo });
+  };
+
   // facturado: {grupo: importe del libro de ventas, pgat: {grupo: facturas de pago anticipado (PGAT)}}
   srv.llenarFacturado = (facturado, ventas) => {
     facturado.pgat = {};
@@ -447,7 +529,7 @@
   // Pago anticipado facturado en el día: el detectado en el libro (PGAT), salvo que se haya corregido a mano en el cierre
   srv.pagosAnticipadosDia = (datos, facturado) => ({ ...((facturado || {}).pgat || {}), ...((datos || {}).pagos_anticipados || {}) });
   srv.calcularCierre = (fecha, datos, arqueos, facturado) =>
-    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: srv.pagosAnticipadosDia(datos, facturado) });
+    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, pos: datos.pos, otros: datos.otros, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: srv.pagosAnticipadosDia(datos, facturado) });
 
   // Guarda el cierre (borrador o cerrado). cerrar: true cierra el día; estado 'borrador' con motivo lo reabre.
   srv.guardarCierre = async ({ fecha, cierre, datos, arqueos, facturado, observacion, estado, motivo }) => {
