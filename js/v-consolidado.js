@@ -1,6 +1,6 @@
 /* SAES · Consolidado de líquidos: el libro del mes con sus hojas en el mismo orden de pestañas que el Excel
-   "Consolidado ES Mariscal Sucre". Se elige el mes y la hoja en un desplegable. Las hojas salen de los cierres
-   diarios guardados (Arqueo general diario); aquí solo se miran: para cambiar algo se abre el día. */
+   "Consolidado ES Mariscal Sucre". Se elige el mes y la hoja en un desplegable. Todas las hojas salen de
+   Arq. General D., armada en vivo con los arqueos de los operadores y las correcciones de admin/supervisor. */
 (function () {
   const S = window.SAES; const U = S.u; const C = S.calc;
   const V = (S.vistas = S.vistas || {});
@@ -61,17 +61,21 @@
   };
   const ORDEN_TOT = ['gnv', 'diesel', 'gasolina']; // columnas de totales AL, AM, AN
 
-  V.consolidado = async (cont) => {
-    const HOJAS = S.hojasMenu();
+  // Cuadre IVA: apartado propio en la barra lateral (no es una pestaña del Excel); usa los mismos datos del Consolidado
+  const HOJA_IVA = { id: 'iva', t: 'Cuadre IVA', n: 'Facturado contra P. Financiera, día por día', rango: true, listo: true };
+  V.cuadreIva = (cont) => V.consolidado(cont, true);
+  V.consolidado = async (cont, soloIva) => {
+    soloIva = soloIva === true;
+    const HOJAS = soloIva ? [HOJA_IVA] : S.hojasMenu();
+    const base = soloIva ? 'cuadre-iva' : 'consolidado';
     let tablas = true;
     try { await S.db.listar('cierres_diarios', { limite: 1 }); } catch (e) { tablas = false; }
-    if (!tablas) { cont.innerHTML = '<h1>Consolidado de líquidos</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>'; return; }
+    if (!tablas) { cont.innerHTML = `<h1>${soloIva ? 'Cuadre IVA' : 'Consolidado de líquidos'}</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>`; return; }
     const q = S.query();
     const mes = /^\d{4}-\d{2}$/.test(q.mes || '') ? q.mes : mesDe(U.hoy());
-    let hojaId = HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
+    let hojaId = soloIva ? 'iva' : HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
     const desde = mes + '-01', hasta = U.sumarDias(U.sumarDias(desde, 32).slice(0, 7) + '-01', -1);
-    const [cierres, ventas, arqs] = await Promise.all([
-      S.db.listar('cierres_diarios', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc']] }),
+    const [ventas, arqs] = await Promise.all([
       S.db.listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
       S.db.listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
     ]);
@@ -90,17 +94,13 @@
     const corto = P.nombreCorto(estNombre);
     const tituloMes = P.mesDe(desde);
 
-    // Datos de cada día: el cierre guardado, con su cálculo (o recalculado si no lo tiene)
+    // Datos de cada día: Arq. General D. armada en vivo (arqueos de los operadores + correcciones), la planilla central
+    const R = await S.srv.cargarRango(desde, hasta);
     const dia = {};
     dias.forEach((f) => {
-      const cierre = cierres.find((x) => x.fecha === f);
-      if (!cierre) return;
-      const facturado = {};
-      S.srv.llenarFacturado(facturado, ventas.filter((v) => v.fecha === f));
-      const arqueos = arqs.filter((a) => a.fecha === f && a.estado !== 'borrador');
-      const datos = U.copia(cierre.datos || {}); datos.mangueras = datos.mangueras || []; datos.salidas = datos.salidas || {}; datos.boletas = datos.boletas || {};
-      const calc = (cierre.calculo && cierre.calculo.porGrupo) ? cierre.calculo : S.srv.calcularCierre(f, datos, arqueos, facturado);
-      dia[f] = { fecha: f, cierre, datos, arqueos, facturado, calc, precios: datos.precios || S.srv.preciosCierre(f) };
+      const d = R.dias[f];
+      if (!d || (!d.arqueos.length && !d.cierre)) return; // día sin movimiento: las hojas mensuales lo dejan en blanco
+      dia[f] = { fecha: f, cierre: d.cierre, datos: d.armado, correcciones: d.correcciones, arqueos: d.arqueos, facturado: d.facturado, calc: d.calc, precios: d.precios };
     });
     const conCierre = dias.filter((f) => dia[f]);
     // Productos (grupos) que aparecen en el mes; si no hay cierres, los del catálogo
@@ -110,24 +110,29 @@
     gruposMes.sort((a, b) => P.ORDEN.indexOf(a) - P.ORDEN.indexOf(b));
     const fechaCorta = (f) => U.fecha(f).replace(/\/(\d{2})(\d{2})$/, '/$2');
     const num = (v, dec) => X.guion(v, dec);
-    const vacioMes = conCierre.length ? '' : `<div class="aviso azul">Todavía no hay cierres guardados en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan a medida que se guardan los días en <a href="#/cierres?mes=${mes}">Arqueo general diario</a>.</div>`;
+    const vacioMes = conCierre.length ? '' : `<div class="aviso azul">Todavía no hay arqueos en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan solas con los arqueos de los operadores.</div>`;
 
-    // ---------- Arq. General D.: un bloque por día, como las 31 hojas apiladas del Excel ----------
-    function hojaArq(lista) {
-      if (!conCierre.length) return { html: vacioMes };
-      const partes = (lista || dias).map((f) => {
-        const d = dia[f];
-        if (!d) return `<div class="dia-xl sin">${U.fecha(f)} · <span class="etiqueta gris">Sin cierre</span> <a href="#/cierre/${f}">Abrir el día</a></div>`;
-        const est = d.cierre.estado === 'cerrado' ? '<span class="etiqueta verde">Cerrado</span>' : '<span class="etiqueta amarillo">Borrador</span>';
-        return `<div class="dia-xl">${U.fecha(f)} · ${est} <a href="#/cierre/${f}">Abrir el día</a></div><div data-dia="${f}"></div>`;
+    // ---------- Arq. General D.: un bloque por día, como las 31 hojas apiladas del Excel (todas, aunque no tengan arqueos) ----------
+    function hojaArq(lista, cual) {
+      lista = lista || dias; cual = cual || 'arq';
+      const opc = S.opcionalesArq(lista.map((f) => R.dias[f]));
+      const editable = S.srv.esGestor();
+      const partes = lista.map((f) => {
+        const d = R.dias[f]; const n = Object.keys(d.correcciones || {}).length;
+        return `<div class="dia-xl">${U.fecha(f)} · ${d.arqueos.length ? d.arqueos.length + ' arqueo(s)' : '<span class="etiqueta gris">Sin arqueos</span>'}${n ? ` · <span class="etiqueta amarillo">${n} corregida(s)</span>` : ''}</div><div class="bloque-arq" data-fecha="${f}"></div>`;
       });
       return {
-        html: `<p class="ayuda">Un bloque por día, como en la hoja del Excel. Para corregir un día, usa «Abrir el día».</p>${partes.join('')}`,
-        despues: (raiz) => conCierre.filter((f) => (lista || dias).includes(f)).forEach((f) => {
-          const d = dia[f]; const caja = raiz.querySelector(`[data-dia="${f}"]`); if (!caja) return;
-          const L = S.libroDia({ fecha: f, cierre: d.cierre, datos: U.copia(d.datos), arqueos: d.arqueos, facturado: d.facturado }, true);
-          caja.innerHTML = L.hojas.arq; L.pintar(caja);
-        }),
+        html: `${cual === 'iva' && editable ? '<div class="acciones"><label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label></div>' : ''}<p class="ayuda">${cual === 'iva' ? 'Un cuadro por día: lo facturado según el libro de ventas contra la venta de P. Financiera. Debe dar 0.' : 'Un bloque por día, como en la hoja del Excel. Todo sale solo de los arqueos de los operadores; el INICIO es el FINAL del día anterior.'}${editable ? ' Para corregir, escribe en la casilla y sal de ella: se guarda sola y queda con una esquina roja. Borra la casilla para volver al automático.' : ''}</p>${partes.join('')}`,
+        despues: (raiz) => {
+          lista.forEach((f) => {
+            const d = R.dias[f]; const caja = raiz.querySelector(`[data-fecha="${f}"]`); if (!caja) return;
+            const L = S.libroDia({ fecha: f, cierre: d.cierre, datos: U.copia(d.armado), correcciones: d.correcciones, arqueos: d.arqueos, facturado: d.facturado }, !editable, { opcionales: opc });
+            caja.innerHTML = L.hojas[cual]; L.pintar(caja);
+            caja.addEventListener('input', () => L.pintar(caja));
+          });
+          if (editable && !raiz.dataset.corr) { raiz.dataset.corr = '1'; S.activarCorrecciones(raiz); }
+          const libro = raiz.querySelector('#libro'); if (libro) libro.onchange = async (e) => { if (await S.importarLibro(e.target)) S.mostrar(); };
+        },
       };
     }
 
@@ -912,7 +917,7 @@
           } else await S.db.insertar('vales', { ...fila, estacion_id: 1, registrado_por: (S.db.perfil() || {}).nombre || null });
           U.toast('Vale guardado.');
         }
-        await V.consolidado(cont);
+        await V.consolidado(cont, soloIva);
       } catch (e) { U.toast(e.message, 'error'); }
     }
 
@@ -931,6 +936,7 @@
       const hj = HOJAS.find((x) => x.id === id);
       if (!hj.listo) return hojaPendiente(hj);
       if (id === 'arq') return hojaArq(diasRango());
+      if (id === 'iva') return hojaArq(diasRango(), 'iva');
       if (id.startsWith('fin-')) { const g = id.slice(4); return gruposMes.includes(g) || dias.some((f) => dia[f] && dia[f].calc.porGrupo[g]) ? hojaFin(g) : { html: `<div class="aviso azul">No hay ventas de ${U.esc(P.BLOQUE[g].financiera)} en este mes (el producto no está activo en el catálogo).</div>${hojaFin(g).html}` }; }
       if (id === 'syr') return hojaSyr();
       if (id === 'metters') return hojaMetters(P.ORDEN, false);
@@ -955,19 +961,19 @@
     const opciones = HOJAS.map((hj) => `<option value="${hj.id}"${hj.id === hojaId ? ' selected' : ''}>${U.esc(hj.t)}${hj.n ? ' · ' + U.esc(hj.n) : ''}${hj.listo ? '' : ' (próximamente)'}</option>`).join('');
     const pestanas = HOJAS.map((hj) => `<button type="button" data-h="${hj.id}" class="${hj.id === hojaId ? 'activa' : ''}${hj.listo ? '' : ' pend'}"${hj.color ? ` style="--tab:#${hj.color}"` : ''}>${U.esc(hj.t)}</button>`).join('');
     cont.innerHTML = `
-      <div class="titulo-pag"><h1>Consolidado de líquidos · ${U.esc(tituloMes)}</h1>
-        <div class="acciones"><button id="exp" ${cierres.length ? '' : 'disabled'}>Exportar mes a Excel</button></div></div>
+      <div class="titulo-pag"><h1>${soloIva ? 'Cuadre IVA' : 'Consolidado de líquidos'} · ${U.esc(tituloMes)}</h1>
+        ${soloIva ? '' : `<div class="acciones"><button id="exp" ${conCierre.length ? '' : 'disabled'}>Exportar mes a Excel</button></div>`}</div>
       <form class="filtros tarjeta" id="f-libro">
         <label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}" max="${mesDe(U.hoy())}"></label>
-        <label class="campo campo-hoja"><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
-        <button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>
+        <label class="campo campo-hoja"${soloIva ? ' style="display:none"' : ''}><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
+        ${soloIva ? '' : '<button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>'}
         <div class="campo-rango" id="rango"><label class="campo"><span>Desde</span><input type="date" id="r-desde" min="${desde}" max="${hasta}" value="${rDesde}"></label>
           <label class="campo"><span>Hasta</span><input type="date" id="r-hasta" min="${desde}" max="${hasta}" value="${rHasta}"></label></div>
       </form>
-      <p class="ayuda">${conCierre.length} de ${dias.length} días con cierre guardado. Las hojas marcadas «próximamente» llegan en los siguientes pasos.</p>
+      <p class="ayuda">${conCierre.length} de ${dias.length} días con arqueos.${soloIva ? '' : ' Las hojas marcadas «próximamente» llegan en los siguientes pasos.'}</p>
       <div class="libro-xl libro-mes">
         <div class="hoja-xl" id="hoja"></div>
-        <div class="pestanas-xl abajo" role="tablist">${pestanas}</div>
+        ${soloIva ? '' : `<div class="pestanas-xl abajo" role="tablist">${pestanas}</div>`}
       </div>`;
 
     const $ = (s) => cont.querySelector(s);
@@ -982,16 +988,15 @@
       const caja = $('#hoja');
       caja.innerHTML = r.html;
       if (r.despues) r.despues(caja);
-      history.replaceState(null, '', `#/consolidado?mes=${mes}&hoja=${id}` + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
+      history.replaceState(null, '', `#/${base}?mes=${mes}` + (soloIva ? '' : `&hoja=${id}`) + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
       // marca la hoja en el menú lateral y conserva el mes en sus enlaces
-      document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
+      if (!soloIva) document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
     };
     const mover = (paso) => { const i = HOJAS.findIndex((h) => h.id === hojaId); const j = (i + paso + HOJAS.length) % HOJAS.length; mostrarHoja(HOJAS[j].id); };
     $('#sel-hoja').onchange = (e) => mostrarHoja(e.target.value);
-    $('#ant').onclick = () => mover(-1);
-    $('#sig').onclick = () => mover(1);
+    if (!soloIva) { $('#ant').onclick = () => mover(-1); $('#sig').onclick = () => mover(1); }
     cont.querySelectorAll('.pestanas-xl button').forEach((b) => (b.onclick = () => mostrarHoja(b.dataset.h)));
-    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(`consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
+    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(soloIva ? `cuadre-iva?mes=${e.target.value}` : `consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
     $('#f-libro').onsubmit = (e) => e.preventDefault();
     const cambiarRango = () => {
       const a = enMes($('#r-desde').value) || desde, b = enMes($('#r-hasta').value) || hasta;
@@ -999,10 +1004,9 @@
       mostrarHoja(hojaId);
     };
     $('#r-desde').onchange = cambiarRango; $('#r-hasta').onchange = cambiarRango;
-    $('#exp').onclick = () => {
-      const porFecha = {};
-      arqs.filter((a) => a.estado !== 'borrador').forEach((a) => (porFecha[a.fecha] = porFecha[a.fecha] || []).push(a));
-      S.exportarCierresExcel(`SAES_consolidado_${mes}.xlsx`, cierres, S.cat.productos, estNombre, porFecha);
+    if (!soloIva) $('#exp').onclick = () => {
+      const porFecha = Object.fromEntries(conCierre.map((f) => [f, dia[f].arqueos]));
+      S.exportarCierresExcel(`SAES_consolidado_${mes}.xlsx`, conCierre.map((f) => S.srv.cierreParaExcel(R.dias[f])), S.cat.productos, estNombre, porFecha);
     };
     mostrarHoja(hojaId);
   };

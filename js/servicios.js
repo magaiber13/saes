@@ -308,11 +308,24 @@
   // ---- Depósito por metters (desde 2026-12-10): todos los arqueos del rango, revisados o no ----
   srv.precioDeposito = (grupoPrecio, fecha) => srv.precioEn(grupoPrecio, fecha);
   const diasEntre = (desde, hasta) => { const out = []; for (let d = desde; d <= hasta; d = U.sumarDias(d, 1)) out.push(d); return out; };
+  // Líquidos del depósito (2026-12-16): P. Financiera columna L, MONTO ATC y VTA. PREC. INT. de Arq. General D. armada
+  srv.planillaDeposito = async (desde, hasta) => {
+    const R = await srv.cargarRango(desde, hasta);
+    const planilla = {};
+    R.orden.forEach((f) => {
+      const d = R.dias[f];
+      if (!d.arqueos.length && !Object.keys(d.correcciones || {}).length) return;
+      planilla[f] = Object.fromEntries(Object.entries(d.calc.porGrupo).map(([g, p]) => [g, { monto: p.monto, pos: p.pos, difIntl: p.difIntl, difRef: p.difRef, total: p.total, vendido: p.vendido, precio: p.precio,
+        arqueos: d.arqueos.filter((a) => (S.cat.productos.find((x) => x.id === a.producto_id) || {}).grupo_deposito === g).length }]));
+    });
+    return planilla;
+  };
   srv.datosDepositoMetters = async (desde, hasta, excluirId) => {
-    const [todos, depsTodos, faltantes] = await Promise.all([
+    const [todos, depsTodos, faltantes, planilla] = await Promise.all([
       db().listar('arqueos', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc'], ['turno_orden', 'asc']] }),
       db().listar('depositos', { eq: { estado: 'vigente' } }),
       db().listar('faltantes', { eq: { estado: 'pendiente' } }).catch(() => []),
+      srv.planillaDeposito(desde, hasta),
     ]);
     const deps = depsTodos.filter((d) => d.id !== excluirId); // al editar, sus propios días no están "ocupados"
     const usados = todos.filter((a) => a.estado !== 'borrador');
@@ -325,7 +338,34 @@
       const d = deps.find((x) => x.id === a.deposito_id);
       if (d) (viejos[d.codigo] = viejos[d.codigo] || new Set()).add(a.fecha);
     });
+    // Días ya depositados cuya planilla subió después (corrección en Arq. General D.): falta depositar la diferencia
+    const guardadas = [], guardadasDif = [];
+    const ajOcup = { venta: {}, pos: {}, diferencial: {} }; // correcciones a mano hechas en esos depósitos: siguen valiendo
+    deps.filter((d) => d.resumen && d.resumen.modo === 'metters' && d.desde <= hasta && d.hasta >= desde).forEach((d) => {
+      const ajD = ((d.resumen.ajustes || {}).diferencial) || {};
+      (d.resumen.filas || []).forEach((f) => {
+        if (!(f.dia >= desde && f.dia <= hasta && f.t && !f.t.glp)) return;
+        const k = f.dia + '|' + f.g;
+        guardadas.push({ fecha: f.dia, grupo: f.g, monto: C.n(f.t.aDepositar) });
+        guardadasDif.push({ fecha: f.dia, grupo: f.g, monto: ajD[k] != null && ajD[k] !== '' ? C.n(ajD[k]) : C.n(f.t.diferencial) });
+      });
+      if (!d.resumen.complementario) ['venta', 'pos', 'diferencial'].forEach((k) => Object.assign(ajOcup[k], ((d.resumen.ajustes || {})[k]) || {}));
+    });
+    const planOcup = Object.fromEntries(Object.entries(planilla).filter(([f]) => ocupados[f]));
+    // con el GLP de esos días, para que su POS vaya a gasolina/diésel igual que en el depósito guardado
+    const actual = C.depositoPlanilla(planOcup, usados.filter((a) => ocupados[a.fecha]), S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajOcup);
+    const filasAct = actual.filas.filter((f) => !f.t.glp);
+    const usadoAj = (o, k) => o[k] != null && o[k] !== '';
+    const saldosNac = C.saldoPorDepositar(guardadas, filasAct.map((f) => ({ fecha: f.dia, grupo: f.g, monto: f.t.aDepositar }))).map((x) => ({ ...x, cuenta: 'nacional' }));
+    const saldosDif = C.saldoPorDepositar(guardadasDif, filasAct.map((f) => ({ fecha: f.dia, grupo: f.g, monto: usadoAj(ajOcup.diferencial, f.dia + '|' + f.g) ? C.n(ajOcup.diferencial[f.dia + '|' + f.g]) : f.t.diferencial }))).map((x) => ({ ...x, cuenta: 'diferencial' }));
+    const saldos = [...saldosNac, ...saldosDif];
+    // Depósito por la diferencia: el faltante nacional va como venta y el del diferencial por la vía exacta (difRef, sin redondeo)
+    const planillaComp = {};
+    const comp = (x) => ((planillaComp[x.fecha] = planillaComp[x.fecha] || {})[x.grupo] = planillaComp[x.fecha][x.grupo] || { monto: 0, pos: 0, difIntl: 0, difRef: 0, total: 0, vendido: 0, arqueos: 1 });
+    saldosNac.forEach((x) => (comp(x).monto = x.falta));
+    saldosDif.forEach((x) => (comp(x).difRef = x.falta));
     return {
+      planilla, saldos, planillaComp,
       usados, borradores: todos.filter((a) => a.estado === 'borrador'),
       sinRevisar: usados.filter((a) => ['enviado', 'en_revision'].includes(a.estado)).length,
       ocupados, viejos: Object.entries(viejos).map(([codigo, s]) => ({ codigo, dias: [...s].sort() })),
@@ -337,16 +377,27 @@
   // Crea (sin dep) o actualiza (con dep, motivo obligatorio) un depósito por metters. Todo queda en resumen.
   srv.guardarDepositoMetters = async ({ dep = null, desde, hasta, observacion, ajustes, motivo }) => {
     const info = await srv.datosDepositoMetters(desde, hasta, dep ? dep.id : null);
-    if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
-    const ocup = Object.keys(info.ocupados);
-    if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
-    const resumen = C.depositoMetters(info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+    // Depósito por la diferencia: solo lo que falta depositar de días ya depositados (después de corregir Arq. General D.)
+    const comp = !!(ajustes && ajustes.complementario) || !!(dep && dep.resumen && dep.resumen.complementario);
+    let resumen;
+    if (comp) {
+      const plan = dep ? (dep.resumen.planillaComp || {}) : info.planillaComp;
+      if (!Object.keys(plan).length) throw new Error('No hay nada que falte depositar en ese rango.');
+      resumen = C.depositoPlanilla(plan, [], S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+      resumen.complementario = true; resumen.planillaComp = plan;
+      resumen.dias = []; // no ocupa días: los días siguen en su depósito original
+    } else {
+      if (!info.usados.length) throw new Error('No hay arqueos en ese rango.');
+      const ocup = Object.keys(info.ocupados);
+      if (ocup.length) throw new Error(`Estos días ya están en otro depósito: ${ocup.map((d) => U.fecha(d) + ' (' + info.ocupados[d] + ')').join(', ')}.`);
+      resumen = C.depositoPlanilla(info.planilla, info.usados, S.cat.productos, S.cat.estacion.cuentas, srv.precioDeposito, ajustes);
+    }
     motivo = String(motivo || '').trim();
     if ((dep || resumen.hayAjustes) && !motivo) throw new Error(dep ? 'Indica el motivo de los cambios.' : 'Indica el motivo de los ajustes manuales.');
     resumen.motivoAjustes = resumen.hayAjustes ? motivo : null;
     resumen.estacion = S.cat.estacion.nombre;
     const campos = {
-      arqueo_ids: info.usados.map((a) => a.id), resumen,
+      arqueo_ids: comp ? [] : info.usados.map((a) => a.id), resumen,
       total_depositar: resumen.totalDepositar, efectivo: resumen.totalDenominaciones, faltantes: resumen.totalFaltantesDep,
       observacion: observacion || null,
     };
@@ -354,7 +405,7 @@
     const codigo = await srv.nuevoCodigo('depositos', 'DEP');
     return db().insertar('depositos', {
       codigo, desde, hasta, ...campos, estado: 'vigente', creado_por_nombre: yo().nombre,
-      motivo_cambio: 'Depósito creado por metters' + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivo : ''),
+      motivo_cambio: (comp ? 'Depósito por la diferencia (corrección de Arq. General D.)' : 'Depósito creado desde P. Financiera y VTA. PREC. INT.') + (resumen.hayAjustes ? ' con ajustes manuales: ' + motivo : ''),
     });
   };
   srv.crearDepositoMetters = (desde, hasta, observacion, ajustes, motivo) => srv.guardarDepositoMetters({ desde, hasta, observacion, ajustes, motivo });
@@ -385,7 +436,8 @@
   };
 
   // ===================== Cierre diario (Arq. General D. + P. Financiera) =====================
-  const liquidosCierre = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && p.activo);
+  // Líquidos de la planilla: los activos y también los inactivos con dispensadores (GNV), que el Excel muestra en cero
+  const liquidosCierre = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && (p.activo || (p.dispensadores || []).length));
   // Precio por grupo de depósito (gasolina, diesel, gnv) para una fecha
   srv.preciosCierre = (fecha) => {
     const out = {};
@@ -438,6 +490,100 @@
     return { mangueras, salidas, boletas: {} };
   };
 
+  /* ===================== Arq. General D. central (2026-12-16) =====================
+     Cada día se arma en vivo con C.armarDia: INICIO = FINAL del día anterior, FINAL / salidas / POS de los arqueos,
+     y encima las correcciones de admin/supervisor guardadas celda por celda en cierres_diarios.datos.correcciones. */
+  const productosArq = () => S.cat.productos.filter((p) => p.tipo !== 'glp' && (p.dispensadores || []).length);
+  // Cierres viejos (antes del 2026-12-16) guardaban ini/fin y salidas completas: lo que difiere de lo automático cuenta como corrección
+  const correccionesDe = (cierre, auto) => {
+    if (!cierre) return {};
+    const d = cierre.datos || {};
+    if (d.correcciones) return d.correcciones;
+    const out = {};
+    const marca = { por: cierre.creado_por_nombre || 'Cierre anterior', en: cierre.updated_at || cierre.created_at };
+    (d.mangueras || []).forEach((m) => ['ini', 'fin'].forEach((k) => {
+      const a = auto.mangueras.find((x) => x.producto_id === m.producto_id && x.disp === m.disp && x.lado === m.lado);
+      if (!a || C.vacio(m[k])) return;
+      if (C.vacio(a.auto[k]) || Math.abs(C.n(m[k]) - C.n(a.auto[k])) > 0.0005) out[C.claveManguera(m.producto_id, m.disp, m.lado, k)] = { valor: C.n(m[k]), ...marca };
+    }));
+    Object.entries(d.salidas || {}).forEach(([g, sal]) => Object.entries(sal || {}).forEach(([k, v]) => {
+      const au = ((auto.auto.salidas || {})[g] || {})[k];
+      if (C.SALIDAS_DIA.includes(k) && !C.vacio(v) && Math.abs(C.n(v) - C.n(au)) > 0.0005) out[`s|${g}|${k}`] = { valor: C.n(v), ...marca };
+    }));
+    Object.entries(d.boletas || {}).forEach(([g, b]) => Object.entries(b || {}).forEach(([k, v]) => { if (!C.vacio(v)) out[`b|${g}|${k}`] = { valor: String(v), ...marca }; }));
+    return out;
+  };
+  srv.armarDiaDe = (fecha, arqueosDia, cierre, finalesAnteriores) => {
+    const base = { fecha, productos: productosArq(), arqueos: arqueosDia, finalesAnteriores };
+    const auto = C.armarDia({ ...base, correcciones: {} });
+    const correcciones = correccionesDe(cierre, auto);
+    return { armado: C.armarDia({ ...base, correcciones }), correcciones };
+  };
+  // Arma todos los días de un rango. Para el INICIO del primer día busca hacia atrás (hasta 40 días) el último FINAL conocido.
+  srv.cargarRango = async (desde, hasta) => {
+    const previo = U.sumarDias(desde, -40);
+    const [arqs, cierres, ventas] = await Promise.all([
+      db().listar('arqueos', { desde: { fecha: previo }, hasta: { fecha: hasta } }),
+      db().listar('cierres_diarios', { desde: { fecha: previo }, hasta: { fecha: hasta } }),
+      db().listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
+    ]);
+    const validos = arqs.filter((a) => a.estado !== 'borrador');
+    const conDatos = new Set([...validos.map((a) => a.fecha), ...cierres.map((c) => c.fecha)]);
+    const antes = [...conDatos].filter((f) => f < desde).sort();
+    const inicio = antes.length ? antes[0] : desde;
+    let finales = {};
+    const dias = {}, orden = [];
+    U.diasEntre(inicio, hasta).forEach((f) => {
+      const cierre = cierres.find((c) => c.fecha === f) || null;
+      const arqueos = validos.filter((a) => a.fecha === f);
+      const { armado, correcciones } = srv.armarDiaDe(f, arqueos, cierre, finales);
+      finales = { ...finales, ...C.finalesDe(armado) };
+      if (f < desde) return;
+      const facturado = srv.llenarFacturado({}, ventas.filter((v) => v.fecha === f));
+      const precios = srv.preciosCierre(f);
+      const calc = srv.calcularCierre(f, armado, arqueos, facturado);
+      dias[f] = { fecha: f, cierre, armado, correcciones, arqueos, facturado, precios, calc, pendientes: arqs.filter((a) => a.fecha === f && ['borrador', 'enviado', 'en_revision'].includes(a.estado)) };
+      orden.push(f);
+    });
+    return { dias, orden };
+  };
+  // Forma de "cierre guardado" que espera la exportación a Excel, armada con los valores en vivo del día
+  srv.cierreParaExcel = (d) => ({ id: d.cierre && d.cierre.id, fecha: d.fecha, estado: 'borrador', observacion: d.cierre && d.cierre.observacion,
+    datos: { ...d.armado, precios: d.precios }, calculo: { porGrupo: d.calc.porGrupo, totales: d.calc.totales, mangueras: d.calc.mangueras }, deposito_total: d.calc.totales.deposito });
+  // Guarda (o quita, con valor vacío) la corrección de una celda. Nunca toca los arqueos de los operadores.
+  // Una corrección a la vez: cada una vuelve a leer el día justo antes de escribir, así dos casillas guardadas seguidas no se pisan
+  let colaCorrecciones = Promise.resolve();
+  srv.corregirCelda = (fecha, clave, valor, anterior) => {
+    const vacio = valor === null || valor === undefined || String(valor).trim() === '';
+    if (!vacio && !clave.startsWith('b|') && Number.isNaN(C.numMano(valor))) return Promise.reject(new Error(`«${valor}» no es un número. Escribe por ejemplo 1234,5 (o borra la casilla para volver al automático).`));
+    const p = colaCorrecciones.then(() => guardarCorreccion(fecha, clave, valor, anterior));
+    colaCorrecciones = p.catch(() => {});
+    return p;
+  };
+  const guardarCorreccion = async (fecha, clave, valor, anterior) => {
+    if (!srv.esGestor || !srv.esGestor()) throw new Error('Solo el administrador o el supervisor pueden corregir Arq. General D.');
+    const filas = await db().listar('cierres_diarios', { eq: { fecha } });
+    const cierre = filas[0] || null;
+    let correcciones = {};
+    if (cierre) {
+      const d = cierre.datos || {};
+      if (d.correcciones) correcciones = U.copia(d.correcciones);
+      else {
+        // cierre con el formato viejo: se convierte una sola vez a correcciones
+        const previo = await srv.cargarRango(fecha, fecha);
+        correcciones = U.copia((previo.dias[fecha] || {}).correcciones || {});
+      }
+    }
+    const vacio = valor === null || valor === undefined || String(valor).trim() === '';
+    const esTexto = clave.startsWith('b|');
+    const txt = vacio ? 'automático' : esTexto ? String(valor).trim() : C.numMano(valor);
+    if (vacio) delete correcciones[clave];
+    else correcciones[clave] = { valor: txt, por: yo().nombre, en: ahora(), anterior: anterior === undefined ? null : anterior };
+    const motivo = `Arq. General D. ${U.fecha(fecha)}: ${clave} → ${txt}`;
+    if (cierre) return db().actualizar('cierres_diarios', cierre.id, { datos: { ...(cierre.datos || {}), correcciones }, motivo_cambio: motivo });
+    return db().insertar('cierres_diarios', { estacion_id: 1, fecha, estado: 'borrador', datos: { correcciones }, calculo: {}, deposito_total: 0, creado_por_nombre: yo().nombre, motivo_cambio: motivo });
+  };
+
   // facturado: {grupo: importe del libro de ventas, pgat: {grupo: facturas de pago anticipado (PGAT)}}
   srv.llenarFacturado = (facturado, ventas) => {
     facturado.pgat = {};
@@ -447,7 +593,7 @@
   // Pago anticipado facturado en el día: el detectado en el libro (PGAT), salvo que se haya corregido a mano en el cierre
   srv.pagosAnticipadosDia = (datos, facturado) => ({ ...((facturado || {}).pgat || {}), ...((datos || {}).pagos_anticipados || {}) });
   srv.calcularCierre = (fecha, datos, arqueos, facturado) =>
-    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: srv.pagosAnticipadosDia(datos, facturado) });
+    C.calcularCierre({ productos: liquidosCierre(), mangueras: datos.mangueras, salidas: datos.salidas, pos: datos.pos, otros: datos.otros, precios: srv.preciosCierre(fecha), arqueos, facturado, pagosAnticipados: srv.pagosAnticipadosDia(datos, facturado) });
 
   // Guarda el cierre (borrador o cerrado). cerrar: true cierra el día; estado 'borrador' con motivo lo reabre.
   srv.guardarCierre = async ({ fecha, cierre, datos, arqueos, facturado, observacion, estado, motivo }) => {

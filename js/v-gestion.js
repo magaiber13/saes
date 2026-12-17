@@ -157,6 +157,17 @@
       <section class="tarjeta">${U.tabla([{ t: 'Código', k: 'codigo' }, { t: 'Período', f: (d) => U.fecha(d.desde) + (d.hasta !== d.desde ? ' al ' + U.fecha(d.hasta) : '') }, { t: 'Arqueos', num: 1, f: (d) => (d.arqueo_ids || []).length }, { t: 'Total a depositar', num: 1, f: (d) => U.bs(d.total_depositar) }, { t: 'Efectivo contado', num: 1, f: (d) => U.bs(d.efectivo) }, { t: 'Faltantes', num: 1, f: (d) => U.bs(d.faltantes) }, { t: 'Estado', f: (d) => U.estado(d.estado) }, { t: 'Creado por', k: 'creado_por_nombre' }],
         filas.map((d) => ({ ...d, _attr: `data-ir="deposito/${d.id}" class="clic"` })), { vacio: 'Todavía no hay depósitos.' })}</section>`;
     S.activarFilasClic(cont);
+    // Aviso: días ya depositados cuya planilla subió después (corrección de Arq. General D.) en los últimos 45 días
+    try {
+      const desde = U.sumarDias(U.hoy(), -45), hasta = U.hoy();
+      const info = await S.srv.datosDepositoMetters(desde, hasta);
+      if (info.saldos.length) {
+        const d1 = info.saldos.map((x) => x.fecha).sort()[0], d2 = info.saldos.map((x) => x.fecha).sort().pop();
+        const total = info.saldos.reduce((t, x) => t + x.falta, 0);
+        cont.querySelector('.titulo-pag').insertAdjacentHTML('afterend', `<div class="aviso amarillo"><b>Falta depositar ${U.bs(total)}</b> de días que ya tienen depósito, porque se corrigió Arq. General D. después (${info.saldos.map((x) => U.fecha(x.fecha) + ' ' + U.esc(S.GRUPOS_DEPOSITO[x.grupo] || x.grupo) + (x.cuenta === 'diferencial' ? ' (precio internacional)' : '') + ' ' + U.bs(x.falta)).join(' · ')}).
+          <div class="acciones"><a class="btn primario" href="#/deposito/nuevo?desde=${d1}&hasta=${d2}&comp=1">Hacer depósito por la diferencia</a></div></div>`);
+      }
+    } catch (e) { /* el aviso es opcional */ }
   };
 
   function htmlConcilia(res, conc) {
@@ -271,12 +282,29 @@
 
   /* Formulario único del depósito (nuevo y editar), como la hoja PA IMPRIMIR: una tabla prellenada donde cada
      monto se puede corregir ahí mismo, billetes, faltantes por operador y cuadre. (Magaiber, 2026-12-14) */
-  async function formularioDeposito(zona, { desde, hasta, dep = null }) {
+  async function formularioDeposito(zona, { desde, hasta, dep = null, complementario = false }) {
     const info = await S.srv.datosDepositoMetters(desde, hasta, dep ? dep.id : null);
     const ctas = S.cat.estacion.cuentas || [];
     const G = (g) => S.GRUPOS_DEPOSITO[g] || g;
-    const calc = (aj) => C.depositoMetters(info.usados, S.cat.productos, ctas, S.srv.precioDeposito, aj);
+    // Líquidos desde P. Financiera (L − POS) y VTA. PREC. INT.; GLP de los arqueos. Depósito por la diferencia: solo los saldos.
+    const comp = complementario || !!(dep && dep.resumen && dep.resumen.complementario);
+    const planComp = dep && dep.resumen && dep.resumen.planillaComp ? dep.resumen.planillaComp : info.planillaComp;
+    const calc = (aj) => (comp ? C.depositoPlanilla(planComp, [], S.cat.productos, ctas, S.srv.precioDeposito, aj)
+      : C.depositoPlanilla(info.planilla, info.usados, S.cat.productos, ctas, S.srv.precioDeposito, aj));
+    if (comp) { info.ocupados = {}; info.viejos = []; info.borradores = []; info.sinRevisar = 0; info.diasSinArqueos = []; info.usados = Object.keys(planComp).length ? [{}] : []; }
     const guard = dep ? U.copia((dep.resumen && dep.resumen.ajustes) || {}) : {};
+    // Editar un depósito guardado no cambia sus montos solo porque la planilla cambió (la plata ya está en el banco):
+    // se parte de lo guardado; con ↺ se puede volver al valor actual de la planilla. Lo que falte va en un depósito por la diferencia.
+    if (dep && !(dep.resumen && dep.resumen.complementario)) {
+      ['venta', 'pos', 'diferencial'].forEach((k) => (guard[k] = guard[k] || {}));
+      ((dep.resumen && dep.resumen.filas) || []).forEach((f) => {
+        if (!f.t || f.t.glp) return;
+        const k = f.dia + '|' + f.g;
+        if (guard.venta[k] == null || guard.venta[k] === '') guard.venta[k] = f.t.venta;
+        if (guard.pos[k] == null || guard.pos[k] === '') guard.pos[k] = f.t.posFinal;
+        if ((guard.diferencial[k] == null || guard.diferencial[k] === '') && C.n(f.t.diferencial) > 0.005) guard.diferencial[k] = f.t.diferencial;
+      });
+    }
     const base = calc({ venta: guard.venta, diferencial: guard.diferencial, pos: guard.pos });
     const enNacional = (g) => ctas.some((c) => c.tipo !== 'diferencial' && (c.productos || []).includes(g));
     const enDiferencial = (g) => ctas.some((c) => c.tipo === 'diferencial' && (c.productos || []).includes(g));
@@ -287,7 +315,11 @@
     faltantes = faltantes.map((f) => ({ operador_id: f.operador_id || null, operador: f.operador || '', monto: f.monto }));
     const ocup = Object.keys(info.ocupados);
     const inp = (tipo, f, valor) => `<div class="celda-edit"><input type="number" step="0.01" min="0" data-aj="${tipo}" data-k="${f.dia}|${f.g}" value="${C.r2(valor).toFixed(2)}"${f.ajustado[tipo] ? ' data-tocado="1"' : ''}><button type="button" class="pequeño volver" data-volver="${tipo}|${f.dia}|${f.g}" title="Volver al valor calculado">↺</button><small data-calc="${tipo}|${f.dia}|${f.g}"></small></div>`;
+    const saldoHtml = !comp && info.saldos.length ? `<div class="aviso amarillo"><b>Falta depositar ${U.bs(info.saldos.reduce((t, x) => t + x.falta, 0))}</b> porque se corrigió Arq. General D. después de depositar: ${info.saldos.map((x) => `${U.fecha(x.fecha)} ${U.esc(G(x.grupo))}${x.cuenta === 'diferencial' ? ' (precio internacional)' : ''} ${U.bs(x.falta)} (depositado ${U.bs(x.depositado)}, planilla ${U.bs(x.planilla)})`).join(' · ')}.
+        <div class="acciones"><a class="btn primario" href="#/deposito/nuevo?desde=${desde}&hasta=${hasta}&comp=1">Hacer depósito por la diferencia</a></div></div>` : '';
     zona.innerHTML = `
+      ${comp ? '<div class="aviso azul"><b>Depósito por la diferencia.</b> Solo lo que falta depositar de días que ya tienen depósito, después de corregir Arq. General D. Si se depositó de más, se ajusta en OTROS INGRESOS de Arq. General D.</div>' : ''}
+      ${saldoHtml}
       ${ocup.length ? `<div class="aviso rojo"><b>Estos días ya están en otro depósito:</b> ${ocup.map((d) => `${U.fecha(d)} (${U.esc(info.ocupados[d])})`).join(', ')}. Elija otro rango o anule ese depósito.</div>` : ''}
       ${info.viejos.length ? `<div class="aviso amarillo">Hay arqueos de estos días en depósitos hechos con el sistema anterior: ${info.viejos.map((v) => `<b>${U.esc(v.codigo)}</b> (${v.dias.map(U.fecha).join(', ')})`).join(' · ')}. Si guarda este depósito, esos días se depositarían dos veces.</div>` : ''}
       ${info.borradores.length ? `<div class="aviso amarillo"><b>${info.borradores.length} arqueo(s) siguen en borrador</b> y no se cuentan: ${info.borradores.map((a) => `<a href="#/arqueo/${a.id}">${U.fecha(a.fecha)} ${U.esc(a.turno)} ${U.esc(NP(a.producto_id))} (${U.esc(a.operador_nombre)})</a>`).join(', ')}.</div>` : ''}
@@ -297,7 +329,7 @@
       <section class="tarjeta"><div id="cuadre"></div></section>
       <section class="tarjeta">
         <h2>Venta por día y producto</h2>
-        <p class="ayuda">Los montos ya vienen calculados de los arqueos. Si alguno no coincide con su P. Financiera o el POS está mal anotado, escriba el correcto ahí mismo: queda en amarillo y con ↺ vuelve al calculado. A depositar = despachado − POS (el POS del GLP pasa a gasolina y luego a diésel).</p>
+        <p class="ayuda">Gasolina, diésel y GNV vienen de la planilla: despachado = P. Financiera columna L, POS = MONTO ATC de Arq. General D. y diferencial = VTA. PREC. INT. (monto a depositar). El GLP sale de sus arqueos. Si hace falta, escriba el monto correcto ahí mismo: queda en amarillo y con ↺ vuelve al calculado. A depositar = despachado − POS (el POS del GLP pasa a gasolina y luego a diésel).</p>
         <div class="tabla-scroll"><table class="tabla tabla-deposito"><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Vendido</th><th class="num">Despachado (Bs)</th><th class="num">POS</th><th class="num">A depositar</th><th class="num">Diferencial</th></tr></thead><tbody>
         ${base.filas.map((f) => `<tr><td>${U.fecha(f.dia)}</td><td>${G(f.g)}</td>
           <td class="num">${f.t.glp ? U.entero(f.t.garrafas) + ' garrafas' : U.num(f.t.neto, 3) + ' L'}</td>
@@ -391,14 +423,14 @@
     pintar();
     const b = U.$('#guardar', zona);
     b.onclick = async () => {
-      const aj = leerAjustes(); res = calc(aj);
+      const aj = leerAjustes(); if (comp) aj.complementario = true; res = calc(aj);
       if (aj.faltantes.some((f) => !f.operador_id && C.n(f.monto) > 0.005 && !String(f.operador || '').trim())) { U.toast('Escriba el nombre de la persona del faltante agregado.', 'error'); return; }
       let motivo = '';
       if (dep || res.hayAjustes) {
         motivo = await U.pedirTexto(dep ? 'Motivo de los cambios' : 'Motivo de las correcciones', dep ? 'Explique qué corrige en este depósito (queda en la auditoría)' : 'Explique por qué corrige los montos calculados (queda en la auditoría)', { ayuda: 'Ej: POS mal anotado por el operador; monto según P. Financiera.' });
         if (!motivo) return;
       }
-      if (!dep && !(await U.confirmar('Crear depósito', `Del ${U.fecha(desde)} al ${U.fecha(hasta)}, con ${info.usados.length} arqueos. Total a depositar ${U.bs(res.totalDepositar)}.${res.hayAjustes ? '<br><b>Con montos corregidos a mano.</b>' : ''}`, 'Crear depósito'))) return;
+      if (!dep && !(await U.confirmar('Crear depósito', `${comp ? 'Depósito por la diferencia, d' : 'D'}el ${U.fecha(desde)} al ${U.fecha(hasta)}${comp ? '' : `, con ${info.usados.length} arqueos`}. Total a depositar ${U.bs(res.totalDepositar)}.${res.hayAjustes ? '<br><b>Con montos corregidos a mano.</b>' : ''}`, 'Crear depósito'))) return;
       b.disabled = true;
       try {
         const d = await S.srv.guardarDepositoMetters({ dep, desde, hasta, observacion: U.$('#obs', zona).value.trim(), ajustes: aj, motivo });
@@ -415,11 +447,11 @@
         <label class="campo"><span>Desde</span><input type="date" name="desde" value="${desde}"></label>
         <label class="campo"><span>Hasta</span><input type="date" name="hasta" value="${hasta}"></label>
         <button class="primario">Calcular</button>
-        <p class="ayuda">Los montos salen de los arqueos enviados (revisados o no): metters del día a precio nacional, el diferencial a precio internacional y el GLP con las garrafas vendidas. Todo se puede corregir a mano.</p>
+        <p class="ayuda">Gasolina, diésel y GNV salen de P. Financiera (columna L) menos el POS, y el diferencial de VTA. PREC. INT.; el GLP de las garrafas vendidas. Todo se puede corregir a mano.</p>
       </form><div id="res"></div>`;
     U.$('#f-rango', cont).onsubmit = (e) => { e.preventDefault(); const d = U.leerFormulario(e.target); if (d.desde > d.hasta) { U.toast('La fecha inicial es posterior a la final.', 'error'); return; } S.ir(`deposito/nuevo?desde=${d.desde}&hasta=${d.hasta}`); };
     if (!q.desde) return;
-    await formularioDeposito(U.$('#res', cont), { desde, hasta });
+    await formularioDeposito(U.$('#res', cont), { desde, hasta, complementario: q.comp === '1' });
   };
 
   V.depositoEditar = async (cont, id) => {

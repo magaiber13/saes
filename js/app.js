@@ -26,9 +26,9 @@
       { ruta: 'desempeno/config', t: 'Metas y pesos', roles: ADM, i: 'engranaje' },
     ] },
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
-      { ruta: 'cierres', t: 'Arqueo general diario (cargar el día)', roles: GEST, i: 'tabla' },
       // + una opción por cada pestaña del Consolidado (S.HOJAS_CONSOLIDADO, en v-consolidado.js)
     ] },
+    { ruta: 'cuadre-iva', t: 'Cuadre IVA', roles: GEST, i: 'tabla' },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
       { ruta: 'depositos', t: 'Depósitos', roles: GEST, i: 'banco' },
       { ruta: 'reportes', t: 'Reportes', roles: GEST, i: 'grafico' },
@@ -76,6 +76,7 @@
     { re: /^deposito\/(.+)$/, v: 'deposito', roles: ['supervisor', 'administrador'] },
     { re: /^cierres$/, v: 'cierres', roles: ['supervisor', 'administrador'] },
     { re: /^consolidado$/, v: 'consolidado', roles: ['supervisor', 'administrador'] },
+    { re: /^cuadre-iva$/, v: 'cuadreIva', roles: ['supervisor', 'administrador'] },
     { re: /^cierre\/(.+)$/, v: 'cierre', roles: ['supervisor', 'administrador'] },
     { re: /^reportes$/, v: 'reportes', roles: ['supervisor', 'administrador'] },
     { re: /^precios$/, v: 'precios', roles: ['supervisor', 'administrador'] },
@@ -123,7 +124,7 @@
 
   function pintarMarco(ruta) {
     const p = yo();
-    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta)) || (m.ruta === 'memorandums' && /^memorandum\//.test(ruta)) || (m.ruta === 'desempeno/ranking' && /^desempeno\/operador\//.test(ruta));
+    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta)) || (m.ruta === 'memorandums' && /^memorandum\//.test(ruta)) || (m.ruta === 'desempeno/ranking' && /^desempeno\/operador\//.test(ruta));
     const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
     const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}${m.sub ? `<small class="sub">${U.esc(m.sub)}</small>` : ''}</span></a>`;
     // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel

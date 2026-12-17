@@ -343,7 +343,7 @@
       for (const [k, v] of Object.entries(q.hasta || {})) x = x.lte(k, v);
       for (const k of q.nulo || []) x = x.is(k, null);
       for (const [k, dir] of q.orden || []) x = x.order(k, { ascending: dir !== 'desc', nullsFirst: false });
-      x = x.limit(q.limite || 5000);
+      if (!q.paginar) x = x.limit(q.limite || 5000);
       return x;
     }
 
@@ -377,7 +377,20 @@
         return id;
       },
       async restablecerClave(id, clave) { const { error } = await sb.rpc('admin_restablecer_clave', { p_usuario: id, p_clave: clave }); err(error); },
-      async listar(tabla, q) { const { data, error } = await consulta(tabla, q); err(error); return data || []; },
+      async listar(tabla, q) {
+        if (q && q.limite) { const { data, error } = await consulta(tabla, q); err(error); return data || []; }
+        // Sin límite pedido: se trae por páginas de 1000 (Supabase corta en "max rows" aunque se pida más)
+        let out = [];
+        for (let i = 0; i < 50000; i += 1000) {
+          let x = consulta(tabla, { ...(q || {}), paginar: true });
+          if (!(q && q.orden && q.orden.length)) x = x.order(pk(tabla), { ascending: true });
+          const { data, error } = await x.range(i, i + 999);
+          err(error);
+          out = out.concat(data || []);
+          if (!data || data.length < 1000) break;
+        }
+        return out;
+      },
       async obtener(tabla, id) { const { data, error } = await sb.from(tabla).select('*').eq(pk(tabla), id).maybeSingle(); err(error); return data; },
       async insertar(tabla, fila) { const { data, error } = await sb.from(tabla).insert(fila).select().single(); err(error); return data; },
       async actualizar(tabla, id, cambios) {

@@ -65,7 +65,7 @@
     d = d || {}; precio = precio || {};
     const r = {
       tipo: prod.tipo, esperado: 0, montoExacto: 0, ajusteRedondeo: 0,
-      totalUnidades: 0, neto: 0, vales: 0, consumo: 0, calibracion: 0, muestras: 0, intl: 0,
+      totalUnidades: 0, neto: 0, vales: 0, postPago: 0, consumo: 0, calibracion: 0, muestras: 0, intl: 0,
       montoNac: 0, montoDif: 0, refLitros: 0, refPrecio: 0, refAjuste: 0, diferencial: 0,
       mangueras: [], manguerasInvalidas: false, manguerasIncompletas: false, glp: null,
     };
@@ -107,11 +107,12 @@
       });
       r.totalUnidades = r3(total);
       r.vales = Math.max(0, n(d.vales));
+      r.postPago = Math.max(0, n(d.post_pago)); // post-pago: se despacha sin cobrar en efectivo (decidido 2026-12-16)
       r.consumo = Math.max(0, n(d.consumo)); // consumo propio de la estación (no se cobra)
       r.calibracion = prod.calibracion ? Math.max(0, n(d.calibracion)) : 0;
       r.muestras = Math.max(0, n(d.muestras)); // muestras que se lleva la ANH (control de calidad): no se cobran
       r.intl = Math.max(0, n(d.intl));
-      r.neto = r3(Math.max(r.totalUnidades - r.vales - r.consumo - r.calibracion - r.muestras, 0));
+      r.neto = r3(Math.max(r.totalUnidades - r.vales - r.postPago - r.consumo - r.calibracion - r.muestras, 0));
       const montoNac = r.neto * n(precio.nac);
       const montoDif = r.intl * (n(precio.intl || precio.nac) - n(precio.nac));
       let refAjuste = 0;
@@ -155,7 +156,7 @@
     } else {
       if (!(d.mangueras || []).length || r.manguerasIncompletas) e.push('Completa las lecturas inicial y final de todas las mangueras.');
       if (r.manguerasInvalidas) e.push('Ninguna lectura final puede ser menor que su lectura inicial.');
-      if (r.vales + r.consumo + r.calibracion + r.muestras > r.totalUnidades + 0.0005) e.push('Los vales, el consumo propio, la calibración y las muestras juntos no pueden superar el volumen total despachado.');
+      if (r.vales + n(r.postPago) + r.consumo + r.calibracion + r.muestras > r.totalUnidades + 0.0005) e.push('El prepago, el post-pago, el consumo propio, la calibración y las muestras juntos no pueden superar el volumen total despachado.');
       if (prod.referencial) {
         if (r.intl + r.refLitros > r.neto + 0.0005) e.push('Los litros a precio internacional y referencial no pueden superar el volumen neto.');
       } else if (r.intl > r.neto + 0.0005) e.push('Los litros a precio internacional no pueden superar el volumen neto vendido.');
@@ -277,6 +278,73 @@
     };
   }
 
+
+  /* ===================== Arq. General D. central (2026-12-16) =====================
+     Cada día se arma en vivo: INICIO = FINAL del día anterior, FINAL / salidas / POS = arqueos de los operadores.
+     Las correcciones de admin/supervisor (cierres_diarios.datos.correcciones) mandan sobre lo automático, celda por celda. */
+  const claveManguera = (pid, disp, lado, campo) => `m|${pid}|${disp}|${lado}|${campo}`;
+  const SALIDAS_DIA = ['anticipado', 'consumo', 'calibracion', 'intl', 'post_pago', 'muestras', 'refLitros', 'instructivo', 'verificacion', 'empresas'];
+  // Número escrito a mano: acepta "1.260,5", "1260,5", "1260.5" y "1.260.345" (miles). Si no es un número devuelve NaN.
+  const numMano = (v) => {
+    if (typeof v === 'number') return v;
+    let t = String(v).trim().replace(/\s/g, '');
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return NaN;
+    return Number(t);
+  };
+  const corrDe = (corr, k) => { const c = (corr || {})[k]; return c && !vacio(c.valor) ? c : null; };
+
+  function armarDia(e) {
+    const corr = e.correcciones || {};
+    const ant = e.finalesAnteriores || {};
+    const arqs = (e.arqueos || []).filter((a) => a.estado !== 'borrador').slice().sort((x, y) => n(x.turno_orden) - n(y.turno_orden));
+    const prods = (e.productos || []).filter((p) => p.tipo !== 'glp');
+    const corregidas = [];
+    const usar = (k, auto, esNum = true) => { const c = corrDe(corr, k); if (!c) return auto; const v = esNum ? numMano(c.valor) : String(c.valor); if (esNum && Number.isNaN(v)) return auto; corregidas.push(k); return v; };
+    const mangueras = [];
+    const salidasAuto = {}, posAuto = {};
+    prods.forEach((p) => {
+      const g = p.grupo_deposito;
+      if (!salidasAuto[g]) { salidasAuto[g] = Object.fromEntries(SALIDAS_DIA.map((k) => [k, 0])); posAuto[g] = 0; }
+      const deProd = arqs.filter((a) => a.producto_id === p.id);
+      deProd.forEach((a) => {
+        const c = a.calculo || {};
+        const s = salidasAuto[g];
+        s.anticipado = r3(s.anticipado + n(c.vales)); s.consumo = r3(s.consumo + n(c.consumo)); s.calibracion = r3(s.calibracion + n(c.calibracion));
+        s.intl = r3(s.intl + n(c.intl)); s.post_pago = r3(s.post_pago + n(c.postPago)); s.muestras = r3(s.muestras + n(c.muestras)); s.refLitros = r3(s.refLitros + n(c.refLitros));
+        posAuto[g] = r2(posAuto[g] + n(a.pos));
+      });
+      (p.dispensadores || []).forEach((d) => (d.mangueras || []).forEach((lado) => {
+        const lect = (a) => ((a.datos && a.datos.mangueras) || []).find((x) => x.disp === d.id && x.lado === lado);
+        const primero = deProd.find((a) => lect(a) && !vacio(lect(a).ini));
+        const ultimo = deProd.slice().reverse().find((a) => lect(a) && !vacio(lect(a).fin));
+        const kAnt = `${p.id}|${d.id}|${lado}`;
+        const autoIni = !vacio(ant[kAnt]) ? n(ant[kAnt]) : primero ? n(lect(primero).ini) : '';
+        const autoFin = ultimo ? n(lect(ultimo).fin) : '';
+        const kI = claveManguera(p.id, d.id, lado, 'ini'), kF = claveManguera(p.id, d.id, lado, 'fin');
+        mangueras.push({ producto_id: p.id, disp: d.id, lado, ini: usar(kI, autoIni), fin: usar(kF, autoFin),
+          auto: { ini: autoIni, fin: autoFin }, corr: { ini: !!corrDe(corr, kI), fin: !!corrDe(corr, kF) } });
+      }));
+    });
+    const salidas = {}, pos = {}, otros = {}, boletas = {}, pagos_anticipados = {};
+    Object.keys(salidasAuto).forEach((g) => {
+      salidas[g] = Object.fromEntries(SALIDAS_DIA.map((k) => [k, usar(`s|${g}|${k}`, salidasAuto[g][k])]));
+      pos[g] = usar(`pos|${g}`, posAuto[g]);
+      otros[g] = usar(`otros|${g}`, null);
+      boletas[g] = {};
+      if (corrDe(corr, `pa|${g}`)) pagos_anticipados[g] = usar(`pa|${g}`, 0);
+      ['numero', 'fecha', 'numero_intl', 'fecha_intl'].forEach((k) => { const c = corrDe(corr, `b|${g}|${k}`); if (c) { boletas[g][k] = String(c.valor); corregidas.push(`b|${g}|${k}`); } });
+    });
+    return { fecha: e.fecha, mangueras, salidas, pos, otros, boletas, pagos_anticipados, auto: { salidas: salidasAuto, pos: posAuto }, corregidas };
+  }
+  // FINAL ya mezclado de cada manguera, para encadenar el INICIO del día siguiente
+  function finalesDe(armado) {
+    const out = {};
+    ((armado && armado.mangueras) || []).forEach((m) => { if (!vacio(m.fin)) out[`${m.producto_id}|${m.disp}|${m.lado}`] = n(m.fin); });
+    return out;
+  }
+
   /* ===================== Cierre diario (Arq. General D. + P. Financiera) =====================
      Replica las fórmulas de la planilla "Consolidado ES Mariscal Sucre":
      - Arq. General D.:  litros = final − inicial ;  monto = ROUND(litros × precio, 2)
@@ -321,11 +389,15 @@
       const deposito = redondearArriba10(montoL);
       const arqs = (e.arqueos || []).filter((a) => prodPorId[a.producto_id] && prodPorId[a.producto_id].grupo_deposito === g);
       const suma = (f) => r3(arqs.reduce((s, a) => s + n(f(a.calculo || {})), 0));
-      const litrosIntl = suma((c) => c.intl), litrosRef = suma((c) => c.refLitros);
+      // Litros a precio internacional / referencial: los de Arq. General D. (con corrección) si vienen; si no, los de los arqueos
+      const litrosIntl = sal.intl !== undefined && !vacio(sal.intl) ? r3(n(sal.intl)) : suma((c) => c.intl);
+      const litrosRef = sal.refLitros !== undefined && !vacio(sal.refLitros) ? r3(n(sal.refLitros)) : suma((c) => c.refLitros);
       const difIntl = pr.intl ? r2(litrosIntl * (n(pr.intl) - nac)) : 0;
       const difRef = pr.ref ? r2(litrosRef * (n(pr.ref) - nac)) : 0;
       const diferencial = r2(difIntl + difRef);
-      const pos = r2(arqs.reduce((s, a) => s + n(a.pos), 0));
+      const posDia = (e.pos || {})[g];
+      const pos = posDia !== undefined && !vacio(posDia) ? r2(n(posDia)) : r2(arqs.reduce((s, a) => s + n(a.pos), 0));
+      const otrosDia = (e.otros || {})[g];
       const fact = (e.facturado || {})[g];
       // Pago anticipado cobrado (y facturado) ese día: el libro de ventas lo trae, pero no es venta de combustible del día
       const pagoAnt = r2(Math.max(0, n((e.pagosAnticipados || {})[g])));
@@ -333,6 +405,8 @@
       porGrupo[g] = {
         grupo: g, precio: nac, total, salidas, totalSalidas, vendido,
         monto: r2(montoL), deposito, redondeo: r2(deposito - montoL),
+        // OTROS INGRESOS (col. G del Excel): el redondeo, salvo que se haya corregido a mano
+        otros: otrosDia !== undefined && otrosDia !== null && !vacio(otrosDia) ? r2(n(otrosDia)) : r2(deposito - montoL),
         litrosIntl, litrosRef, difIntl, difRef, diferencial, pos, efectivo: r2(deposito - pos),
         sugerido: { calibracion: suma((c) => c.calibracion), muestras: suma((c) => c.muestras), consumo: suma((c) => c.consumo), vales: suma((c) => c.vales) },
         arqueos: arqs.length,
@@ -433,7 +507,7 @@
      internacional − precio nacional), a su cuenta. GLP: garrafas vendidas × precio del GLP − su POS.
      precioDe(grupo_precio, fecha) → {nac, intl, ref}
      ajustes: { venta: {'AAAA-MM-DD|grupo': monto despachado}, pos: {...}, diferencial: {...}, cortes: {denom: cantidad}, ordenPosGlp: ['gasolina','diesel'] } */
-  function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes) {
+  function depositoMetters(arqueos, productos, cuentas, precioDe, ajustes, planilla) {
     ajustes = ajustes || {};
     const ajV = ajustes.venta || {}, ajD = ajustes.diferencial || {}, ajC = ajustes.cortes || {}, ajP = ajustes.pos || {};
     const prodPorId = Object.fromEntries(productos.map((p) => [p.id, p]));
@@ -446,8 +520,12 @@
       const d = (porDiaProd[a.fecha] = porDiaProd[a.fecha] || {});
       (d[p.id] = d[p.id] || []).push(a);
     });
-    const dias = Object.keys(porDiaProd).sort();
+    // Con planilla (Arq. General D. central, 2026-12-16): los líquidos salen de P. Financiera y VTA. PREC. INT.; aquí solo el GLP
+    const glpIds = new Set(productos.filter((p) => p.tipo === 'glp').map((p) => p.id));
+    if (planilla) Object.keys(porDiaProd).forEach((dia) => Object.keys(porDiaProd[dia]).forEach((pid) => { if (!glpIds.has(pid)) delete porDiaProd[dia][pid]; }));
+    const dias = [...new Set([...Object.keys(porDiaProd), ...Object.keys(planilla || {})])].sort();
     const porDia = {}, avisos = [];
+    dias.forEach((dia) => { porDiaProd[dia] = porDiaProd[dia] || {}; porDia[dia] = {}; });
     dias.forEach((dia) => {
       Object.keys(porDiaProd[dia]).forEach((pid) => {
         const p = prodPorId[pid];
@@ -504,7 +582,16 @@
         t.montoExacto = r2(t.montoExacto + montoProd);
         t.diferencial = r2(t.diferencial + difExacto);
       });
-      Object.values(porDia[dia]).forEach((t) => {
+      Object.entries((planilla || {})[dia] || {}).forEach(([g, x]) => {
+        if (!(n(x.total) || n(x.monto) || n(x.pos) || n(x.difIntl) || n(x.difRef) || n(x.arqueos))) return; // producto sin movimiento (GNV en cero)
+        const t = ((porDia[dia] = porDia[dia] || {})[g] = nuevo());
+        t.arqueos = n(x.arqueos); t.litros = r3(n(x.total)); t.neto = r3(n(x.vendido));
+        t.precioNac = n(x.precio);
+        t.montoExacto = r2(n(x.monto)); // P. Financiera columna L
+        t.pos = r2(n(x.pos)); // MONTO ATC de Arq. General D.
+        t.diferencial = r2((g === 'gnv' ? redondearArriba10(n(x.difIntl)) : r2(n(x.difIntl))) + r2(n(x.difRef))); // VTA. PREC. INT. monto a depositar
+      });
+      Object.values(porDia[dia] || {}).forEach((t) => {
         // Sin redondeo (Magaiber, 2026-12-10)
         t.nacional = r2(t.montoExacto);
         t.redondeo = r2(t.nacional - t.montoExacto);
@@ -602,7 +689,27 @@
     };
   }
 
-  S.calc = { n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+
+  // Depósito desde las planillas: planilla = { fecha: { grupo: { monto (P. Financiera L), pos (ATC), difIntl, difRef, total, vendido, arqueos, precio } } }
+  // arqueos: los del rango (solo se usan los de GLP). Misma salida que depositoMetters, con modo 'planilla'.
+  function depositoPlanilla(planilla, arqueos, productos, cuentas, precioDe, ajustes) {
+    const r = depositoMetters(arqueos || [], productos, cuentas, precioDe, ajustes, planilla || {});
+    r.modo = 'metters'; r.origen = 'planilla';
+    return r;
+  }
+  // Lo que falta depositar por día y producto: planilla actual − lo ya depositado (suma de depósitos vigentes y complementarios).
+  // Solo cuando falta (si se depositó de más, Magaiber lo ajusta en OTROS INGRESOS de Arq. General D.).
+  function saldoPorDepositar(guardadas, actuales) {
+    const dep = {};
+    (guardadas || []).forEach((x) => { const k = x.fecha + '|' + x.grupo; dep[k] = r2((dep[k] || 0) + n(x.monto)); });
+    return (actuales || []).map((x) => {
+      const k = x.fecha + '|' + x.grupo;
+      const depositado = dep[k] || 0;
+      return { fecha: x.fecha, grupo: x.grupo, planilla: r2(n(x.monto)), depositado, falta: r2(n(x.monto) - depositado), conDeposito: k in dep };
+    }).filter((x) => x.conDeposito && x.falta > 0.005);
+  }
+
+  S.calc = { depositoPlanilla, saldoPorDepositar, claveManguera, armarDia, finalesDe, numMano, SALIDAS_DIA, n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
     SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);
