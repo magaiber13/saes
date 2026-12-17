@@ -965,7 +965,7 @@
         ${soloIva ? '' : `<div class="acciones"><button id="exp" ${conCierre.length ? '' : 'disabled'}>Exportar mes a Excel</button></div>`}</div>
       <form class="filtros tarjeta" id="f-libro">
         <label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}" max="${mesDe(U.hoy())}"></label>
-        <label class="campo campo-hoja"${soloIva ? ' hidden' : ''}><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
+        <label class="campo campo-hoja"${soloIva ? ' style="display:none"' : ''}><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
         ${soloIva ? '' : '<button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>'}
         <div class="campo-rango" id="rango"><label class="campo"><span>Desde</span><input type="date" id="r-desde" min="${desde}" max="${hasta}" value="${rDesde}"></label>
           <label class="campo"><span>Hasta</span><input type="date" id="r-hasta" min="${desde}" max="${hasta}" value="${rHasta}"></label></div>
