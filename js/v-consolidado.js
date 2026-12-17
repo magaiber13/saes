@@ -62,18 +62,19 @@
   const ORDEN_TOT = ['gnv', 'diesel', 'gasolina']; // columnas de totales AL, AM, AN
 
   // Cuadre IVA: apartado propio en la barra lateral (no es una pestaña del Excel); usa los mismos datos del Consolidado
-  const HOJA_IVA = { id: 'iva', t: 'Cuadre IVA', n: 'Facturado contra P. Financiera, día por día', rango: true, listo: true };
+  const HOJA_IVA = { id: 'iva', t: 'Cuadre IVA', n: 'IVA contra financiero, día por día (columnas Y a AN)', listo: true };
+  const HOJA_LIBRO = { id: 'libro', t: 'Libro de ventas', n: 'Facturas de Hydra (columnas A a V)', rango: true, listo: true };
   V.cuadreIva = (cont) => V.consolidado(cont, true);
   V.consolidado = async (cont, soloIva) => {
     soloIva = soloIva === true;
-    const HOJAS = soloIva ? [HOJA_IVA] : S.hojasMenu();
+    const HOJAS = soloIva ? [HOJA_LIBRO, HOJA_IVA] : S.hojasMenu();
     const base = soloIva ? 'cuadre-iva' : 'consolidado';
     let tablas = true;
     try { await S.db.listar('cierres_diarios', { limite: 1 }); } catch (e) { tablas = false; }
     if (!tablas) { cont.innerHTML = `<h1>${soloIva ? 'Cuadre IVA' : 'Consolidado de líquidos'}</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>`; return; }
     const q = S.query();
     const mes = /^\d{4}-\d{2}$/.test(q.mes || '') ? q.mes : mesDe(U.hoy());
-    let hojaId = soloIva ? 'iva' : HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
+    let hojaId = soloIva ? (q.hoja === 'libro' ? 'libro' : 'iva') : HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
     const desde = mes + '-01', hasta = U.sumarDias(U.sumarDias(desde, 32).slice(0, 7) + '-01', -1);
     const [ventas, arqs] = await Promise.all([
       S.db.listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
@@ -343,6 +344,163 @@
       let html = vacioMes + (liq.length ? tabla(liq, 'CUADRO VENTA A PRECIO INTERNACIONAL', 'LITROS') : '');
       if (gruposMes.includes('gnv')) html += '<br>' + tabla(['gnv'], 'CUADRO VENTA A PRECIO INTERNACIONAL GNV', 'METROS CÚBICOS');
       return { html: html + '<p class="ayuda">Litros a precio internacional según los arqueos de los operadores. Los números de factura (columna C) llegarán con el libro de ventas.</p>' };
+    }
+
+    // ---------- Libro de ventas: las facturas de Hydra tal cual (columnas A a V de la planilla "Venta de combustible") ----------
+    const CAB_LIBRO = ['N°', 'ESPECIFICACION', 'FECHA DE LA FACTURA', 'N° DE LA FACTURA', 'CODIGO DE AUTORIZACION', 'NIT / CI CLIENTE', 'COMPLEMENTO', 'NOMBRE O RAZON SOCIAL CLIENTE', 'IMPORTE TOTAL DE LA VENTA', 'DESCUENTOS, BONIFICACIONES Y REBAJAS SUJETAS AL IVA', 'IMPORTE BASE PARA DEBITO FISCAL', 'DEBITO FISCAL', 'CODIGO DE CONTROL', 'NUMERO PLACA U OTROS', 'PAIS ORIGEN DE LA PLACA', 'TIPO DE ENVASE EN VENTAS MENORES', 'TIPO DE PRODUCTO', 'AUTORIZACION VENTA', 'ESTADO', 'SUCURSAL', 'ESTACION DE SERVICIO', 'ACL'];
+    const ANCHOS_LIBRO = [9.86, 19.29, 14.57, 11.71, 72.57, 17.86, 13, 52.14, 18.71, 19.86, 18, 17.71, 20.43, 23.43, 20.14, 20, 23, 18.86, 12, 10.86, 11.57, 13];
+    const POR_PAG = 500;
+    let facturasMes = null; // se cargan una vez por mes
+    const cargarFacturas = async () => { if (facturasMes === null) facturasMes = (await S.srv.listarFacturas(desde, hasta)) || false; return facturasMes; };
+    function botonesLibro(editable) {
+      return editable ? `<label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label>
+        <button type="button" id="pegar-btn">📋 Pegar desde Excel</button>` : '';
+    }
+    function panelPegar() {
+      return `<div class="tarjeta" id="pegar-caja" hidden><p class="ayuda">Copia en tu Excel las columnas A a V del libro de ventas (puede ir con la fila de títulos) y pégalas aquí con Ctrl+V.</p>
+        <textarea id="pegar-txt" rows="6" style="width:100%;font-family:monospace;font-size:12px" placeholder="Pega aquí…"></textarea>
+        <div class="acciones"><button type="button" class="primario" id="pegar-ok">Guardar lo pegado</button><button type="button" id="pegar-no">Cancelar</button></div></div>`;
+    }
+    function activarLibro(raiz) {
+      const libro = raiz.querySelector('#libro'); if (libro) libro.onchange = async (e) => { if (await S.importarLibro(e.target)) S.mostrar(); };
+      const pb = raiz.querySelector('#pegar-btn'); const caja = raiz.querySelector('#pegar-caja');
+      if (pb && caja) {
+        pb.onclick = () => { caja.hidden = false; raiz.querySelector('#pegar-txt').focus(); };
+        raiz.querySelector('#pegar-no').onclick = () => { caja.hidden = true; raiz.querySelector('#pegar-txt').value = ''; };
+        raiz.querySelector('#pegar-ok').onclick = async () => { if (await S.pegarLibro(raiz.querySelector('#pegar-txt').value)) S.mostrar(); };
+      }
+    }
+    function hojaLibro() {
+      const editable = S.srv.esGestor();
+      return {
+        html: `<div class="acciones">${botonesLibro(editable)}<input type="search" id="lib-buscar" placeholder="Buscar placa, NIT, nombre o N° de factura" style="min-width:260px"></div>${panelPegar()}
+          <p class="ayuda">Las facturas tal cual vienen en el libro de ventas que descargas de Hydra (del día 1 hasta el día que cuadras). Al importar otra vez, las facturas que ya estaban se actualizan y no se duplican. Usa Desde/Hasta para ver solo unos días.</p>
+          <div id="lib-cuerpo"><p class="ayuda">Cargando facturas…</p></div>`,
+        despues: async (raiz) => {
+          activarLibro(raiz);
+          const todas = await cargarFacturas();
+          const cuerpo = raiz.querySelector('#lib-cuerpo'); if (!cuerpo) return;
+          if (todas === false) { cuerpo.innerHTML = '<div class="aviso amarillo"><b>Para guardar y ver las facturas falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-17_facturas_ventas.sql</code>. El Cuadre IVA funciona igual con los totales por día.</div>'; return; }
+          let pag = 0;
+          const dibujar = () => {
+            const txt = raiz.querySelector('#lib-buscar').value.trim().toUpperCase();
+            const lista = todas.filter((f) => f.fecha >= rDesde && f.fecha <= rHasta && (!txt || [f.placa, f.nit, f.razon_social, String(f.numero_factura), f.codigo_autorizacion].some((v) => String(v || '').toUpperCase().includes(txt))));
+            if (!todas.length) { cuerpo.innerHTML = `<div class="aviso azul">Todavía no hay facturas de ${U.esc(tituloMes.toLowerCase())}. Importa el libro de ventas de Hydra o pégalo desde tu Excel.</div>`; return; }
+            const paginas = Math.max(1, Math.ceil(lista.length / POR_PAG)); if (pag >= paginas) pag = paginas - 1;
+            const trozo = lista.slice(pag * POR_PAG, (pag + 1) * POR_PAG);
+            const cab = `<tr style="height:15pt">${CAB_LIBRO.map((t) => `<td class="b c t cour" style="background:#DCDCDC">${t}</td>`).join('')}</tr>`;
+            const filas = trozo.map((fx) => {
+              const v = C.filaLibro(fx);
+              return `<tr${fx.estado === 'A' ? ' class="anulada"' : ''}>${v.map((x, i) => {
+                const num = typeof x === 'number';
+                const t = i === 8 || i === 10 || i === 11 ? U.num(x, 2) : x;
+                return `<td class="t cg${i === 0 || i === 2 ? ' c' : num ? ' d' : ''}${fx.pago_anticipado && i === 13 ? ' b' : ''}">${U.esc(t)}</td>`;
+              }).join('')}</tr>`;
+            }).join('');
+            const sumI = lista.filter((f) => f.estado !== 'A').reduce((s2, f) => s2 + C.n(f.importe), 0);
+            const nav = paginas > 1 ? `<div class="acciones"><button type="button" data-pag="-1" ${pag ? '' : 'disabled'}>◀</button><span>Página ${pag + 1} de ${paginas}</span><button type="button" data-pag="1" ${pag < paginas - 1 ? '' : 'disabled'}>▶</button></div>` : '';
+            cuerpo.innerHTML = `<p class="ayuda">${U.entero(lista.length)} factura(s) · importe total de las válidas: Bs ${U.num(sumI, 2)}</p>${nav}
+              <div class="tabla-scroll"><table class="xl libro">${X.colgroup(ANCHOS_LIBRO)}<tbody>${cab}${filas}</tbody></table></div>${nav}`;
+            cuerpo.querySelectorAll('[data-pag]').forEach((b) => (b.onclick = () => { pag += Number(b.dataset.pag); dibujar(); }));
+          };
+          let t0 = null;
+          raiz.querySelector('#lib-buscar').oninput = () => { clearTimeout(t0); t0 = setTimeout(() => { pag = 0; dibujar(); }, 250); };
+          dibujar();
+        },
+      };
+    }
+
+    // ---------- Cuadre IVA: una fila por día, como la planilla "Venta de combustible" (columnas Y a AN) ----------
+    // Ayudas a la derecha (diferencial, pago anticipado y diferencia final): en el Excel exportado van ocultas, como él las oculta.
+    function modeloIva() {
+      const lista = dias.map((f) => { const d = R.dias[f] || {}; return { fecha: f, facturado: d.facturado || {}, porGrupo: (d.calc || {}).porGrupo || {}, datos: d.armado || {} }; });
+      const q = C.cuadreIvaMes(lista);
+      q.ayudas = ['diesel', 'gasolina']; // en su planilla solo hay do y ge
+      q.lista = lista;
+      return q;
+    }
+    S.modeloIva = modeloIva;
+    function hojaIva() {
+      const q = modeloIva(); const A = q.ayudas;
+      const editable = S.srv.esGestor();
+      const G3 = C.GRUPOS_IVA; const sig = { diesel: 'do', gasolina: 'ge', gnv: 'gnv' };
+      // Y..AH, AI (angosta), AJ-AK diferencial, AL (angosta), AM-AN diferencia final, AO (angosta), AP-AQ pago anticipado
+      const anchos = [13, 12.86, 14.29, 13, 12.57, 13, 13, 12.86, 13, 14.86, 3, 11.57, 13, 3, 11.57, 13, 3, 11.57, 13];
+      const COLS = anchos.map((_, i) => 'k' + i);
+      const k0 = { dif: 11, fin: 14, pa: 17 };
+      const R2 = (alto, celdas) => X.filaXL(COLS, alto, celdas);
+      const cab = (t, extra) => c(t, 'b c m w t s9', { bg: 'FFFF00', ...(extra || {}) });
+      const ayu = (t, title) => c(t, 'c m cg', { title });
+      // fila de títulos de las ayudas (en su Excel no tienen título; aquí ayuda a saber qué es cada una)
+      const sup = {};
+      sup[COLS[k0.dif]] = c('PRECIO DIFERENCIAL', 'c s8 i', { s: A.length });
+      sup[COLS[k0.pa]] = c('PAGO ANTICIPADO (PGAT)', 'c s8 i', { s: A.length });
+      sup[COLS[k0.fin]] = c('DIFERENCIA FINAL', 'c s8 i', { s: A.length });
+      const h1 = { k0: cab('FECHA'), k1: cab('MONTO DIESEL VENTAS IVA'), k2: cab('MONTO GASOLINA VENTAS IVA'), k3: cab('MONTO GNV VENTA IVA'),
+        k4: cab('MONTO DO-FINANCIERO'), k5: cab('MONTO GE-FINANCIERO'), k6: cab('MONTO GNV-FINANCIERO'),
+        k7: cab('DIFERENCIA DO IVA-FINANCIERO'), k8: cab('DIFERENCIA GE  IVA-FINANCIERO'), k9: cab('DIFERENCIA GNV IVA-FINANCIERO') };
+      A.forEach((g, i) => {
+        h1[COLS[k0.dif + i]] = ayu(sig[g], 'Venta a precio diferencial del día (VTA. PREC. INT.): precio internacional y referencial.');
+        h1[COLS[k0.pa + i]] = ayu(sig[g], 'Pago anticipado facturado ese día (facturas con PGAT en lugar de la placa). Ese día queda sobrefacturado por este monto.');
+        h1[COLS[k0.fin + i]] = ayu(sig[g], 'Diferencia − precio diferencial. Debe dar 0 (o el pago anticipado facturado ese día).');
+      });
+      let h = R2(14, sup) + R2(54, h1);
+      const nf = (v) => U.num(v, 2);
+      const verdeFin = 'E2EFDA';
+      q.filas.forEach((fi, idx) => {
+        const d = q.lista[idx];
+        const pgatLibro = (d.facturado || {}).pgat || {}; const pa = (d.datos || {}).pagos_anticipados || {};
+        const corr = (R.dias[fi.fecha] || {}).correcciones || {};
+        const fila = { k0: c(U.fecha(fi.fecha), 'c t s9 izqm') };
+        G3.forEach((g, j) => {
+          const x = fi.g[g];
+          fila['k' + (1 + j)] = x.iva === null ? c(fi.sinImportar ? 'sin importar' : '', 'c t s8 i gris', { title: 'Falta importar el libro de ventas de Hydra de este día' }) : c(nf(x.iva), 'd t s9');
+          fila['k' + (4 + j)] = c(nf(x.fin), 'd t s9', { bg: verdeFin });
+          fila['k' + (7 + j)] = x.iva === null ? c('', 't s9') : c(nf(x.dif), 'd t s9');
+        });
+        A.forEach((g, i) => {
+          const x = fi.g[g];
+          fila[COLS[k0.dif + i]] = c(nf(x.difer), 'd cg');
+          const val = pa[g] ?? pgatLibro[g] ?? '';
+          const tit = pgatLibro[g] != null ? `Detectado en el libro de ventas (PGAT): ${U.num(pgatLibro[g], 2)}. Corrígelo solo si hace falta.` : 'Pago anticipado facturado este día (Bs)';
+          fila[COLS[k0.pa + i]] = editable
+            ? c(`<input class="xl-in" type="text" inputmode="decimal" autocomplete="off" data-c="pa|${g}" data-ant="${U.esc(pa[g] ?? '')}" value="${U.esc(val)}" title="${U.esc(tit)}">`, 'xc cg' + (corr[`pa|${g}`] ? ' corr' : ''))
+            : c(x.pgat ? nf(x.pgat) : '', 'd cg');
+          const mal = x.iva !== null && !x.cuadra;
+          fila[COLS[k0.fin + i]] = x.iva === null ? c('', 'cg') : c(nf(x.final), 'd cg' + (mal ? ' mal' : ''), x.pgat && x.cuadra ? { title: 'Es el pago anticipado facturado este día: cuadra.' } : {});
+        });
+        h += `<tr data-fecha="${fi.fecha}"` + R2(15, fila).slice(3);
+      });
+      const T = q.tot; const tt = (v) => c(nf(v), 'b d t cal', { bg: '5B9BD5' });
+      const ft = { k0: c('', 't s9') };
+      G3.forEach((g, j) => { ft['k' + (1 + j)] = tt(T[g].iva); ft['k' + (4 + j)] = tt(T[g].fin); ft['k' + (7 + j)] = tt(T[g].dif); });
+      A.forEach((g, i) => { ft[COLS[k0.dif + i]] = c(nf(T[g].difer), 'b d cg'); ft[COLS[k0.pa + i]] = c(nf(T[g].pgat), 'b d cg'); ft[COLS[k0.fin + i]] = c(nf(T[g].final), 'b d cg'); });
+      h += R2(15, ft) + R2(12, {});
+      const Rs = q.resumen;
+      h += R2(15, { k2: c(nf(Rs.facturado), 'b d s9', { bg: 'FFE699' }), k4: c('FINANCIERO', 's9'), k5: c(nf(Rs.financiero), 'd s9') }) + R2(12, {});
+      const lin = (t, v, k, bg) => R2(15, { k4: c(t, (k || '') + ' s8', { s: 5, ...(bg ? { bg } : {}) }), k9: c(nf(v), 'd s9 ' + (k || ''), bg ? { bg } : {}) });
+      h += lin('MONTO VENDIDO A  PRECIO NACIONAL Bs.', Rs.nacional) + lin('MONTO VENDIDO A PRECIO DIFERENCIAL', Rs.diferencial) + lin('MONTO VENDIDO A PRECIO REFERENCIAL', Rs.referencial)
+        + lin('TOTAL A FACTURAR', Rs.totalFacturar, 'b') + lin('CLIENTES PRE PAGO FACTURADO', Rs.prepago) + R2(12, {})
+        + lin('FACTURA IVA REAL', Rs.ivaReal) + lin('DIFERENCIA', Rs.diferencia, 'b', '00B0F0');
+      const aviso = q.sinImportar ? `<div class="aviso amarillo">${q.sinImportar} día(s) con venta todavía no tienen el libro de ventas importado (dicen «sin importar»).</div>` : '';
+      return {
+        html: `<div class="acciones">${botonesLibro(editable)}<button type="button" id="exp-iva">Exportar a Excel</button></div>${panelPegar()}${aviso}
+          <p class="ayuda">Igual que tu planilla «Venta de combustible»: lo facturado según el libro de ventas contra lo financiero (P. Financiera sin restar el post pago). A la derecha, tus ayudas para cuadrar: precio diferencial, diferencia final (debe dar 0, o el pago anticipado si ese día hubo uno) y el pago anticipado facturado ese día. En rojo, el día que no cuadra. En el Excel exportado van ocultas, como en la planilla que envías.${editable ? ' El pago anticipado se llena solo con las facturas PGAT; para corregirlo escribe en la casilla y sal de ella. Bórrala para volver al automático.' : ''}</p>
+          <div class="tabla-scroll"><table class="xl iva">${X.colgroup(anchos)}<tbody>${h}</tbody></table></div>`,
+        despues: (raiz) => {
+          if (editable && !raiz.dataset.corr) { raiz.dataset.corr = '1'; S.activarCorrecciones(raiz); }
+          activarLibro(raiz);
+          raiz.querySelector('#exp-iva').onclick = async (e) => {
+            e.target.disabled = true;
+            try {
+              const fx = await cargarFacturas();
+              const fac = fx ? fx.slice().sort((a, b) => (a.fecha + String(a.numero_factura).padStart(12, '0')).localeCompare(b.fecha + String(b.numero_factura).padStart(12, '0'))).map(C.filaLibro) : null;
+              S.exportarCuadreIva(`Venta de combustible ${estNombre ? 'ES ' + corto + ' ' : ''}${tituloMes}.xlsx`.replace(/\s+/g, ' '), { ...q, facturas: fac }, tituloMes);
+            } catch (err) { U.toast(err.message, 'error'); }
+            e.target.disabled = false;
+          };
+        },
+      };
     }
 
     // ---------- PRECIOS: precios vigentes desde cada fecha ----------
@@ -936,7 +1094,8 @@
       const hj = HOJAS.find((x) => x.id === id);
       if (!hj.listo) return hojaPendiente(hj);
       if (id === 'arq') return hojaArq(diasRango());
-      if (id === 'iva') return hojaArq(diasRango(), 'iva');
+      if (id === 'iva') return hojaIva();
+      if (id === 'libro') return hojaLibro();
       if (id.startsWith('fin-')) { const g = id.slice(4); return gruposMes.includes(g) || dias.some((f) => dia[f] && dia[f].calc.porGrupo[g]) ? hojaFin(g) : { html: `<div class="aviso azul">No hay ventas de ${U.esc(P.BLOQUE[g].financiera)} en este mes (el producto no está activo en el catálogo).</div>${hojaFin(g).html}` }; }
       if (id === 'syr') return hojaSyr();
       if (id === 'metters') return hojaMetters(P.ORDEN, false);
@@ -973,7 +1132,7 @@
       <p class="ayuda">${conCierre.length} de ${dias.length} días con arqueos.${soloIva ? '' : ' Las hojas marcadas «próximamente» llegan en los siguientes pasos.'}</p>
       <div class="libro-xl libro-mes">
         <div class="hoja-xl" id="hoja"></div>
-        ${soloIva ? '' : `<div class="pestanas-xl abajo" role="tablist">${pestanas}</div>`}
+        <div class="pestanas-xl abajo" role="tablist">${pestanas}</div>
       </div>`;
 
     const $ = (s) => cont.querySelector(s);
@@ -988,15 +1147,16 @@
       const caja = $('#hoja');
       caja.innerHTML = r.html;
       if (r.despues) r.despues(caja);
-      history.replaceState(null, '', `#/${base}?mes=${mes}` + (soloIva ? '' : `&hoja=${id}`) + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
+      history.replaceState(null, '', `#/${base}?mes=${mes}&hoja=${id}` + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
       // marca la hoja en el menú lateral y conserva el mes en sus enlaces
+      if (soloIva) document.querySelectorAll('.grupo[data-g="iva"] .grupo-items a').forEach((a) => { const h = /hoja=libro/.test(a.getAttribute('href')) ? 'libro' : 'iva'; a.classList.toggle('activo', h === id); a.setAttribute('href', `#/cuadre-iva?hoja=${h}&mes=${mes}`); });
       if (!soloIva) document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
     };
     const mover = (paso) => { const i = HOJAS.findIndex((h) => h.id === hojaId); const j = (i + paso + HOJAS.length) % HOJAS.length; mostrarHoja(HOJAS[j].id); };
     $('#sel-hoja').onchange = (e) => mostrarHoja(e.target.value);
     if (!soloIva) { $('#ant').onclick = () => mover(-1); $('#sig').onclick = () => mover(1); }
     cont.querySelectorAll('.pestanas-xl button').forEach((b) => (b.onclick = () => mostrarHoja(b.dataset.h)));
-    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(soloIva ? `cuadre-iva?mes=${e.target.value}` : `consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
+    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(soloIva ? `cuadre-iva?mes=${e.target.value}&hoja=${hojaId}` : `consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
     $('#f-libro').onsubmit = (e) => e.preventDefault();
     const cambiarRango = () => {
       const a = enMes($('#r-desde').value) || desde, b = enMes($('#r-hasta').value) || hasta;

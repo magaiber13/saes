@@ -625,11 +625,28 @@
     const enc = (filas[0] || []).map((x) => String(x || '').toUpperCase());
     if (!/FECHA/.test(enc[2] || '') || !/IMPORTE/.test(enc[8] || '') || !/PRODUCTO/.test(enc[16] || '') || !/ESTADO/.test(enc[18] || ''))
       throw new Error('El archivo no tiene el formato del libro de ventas de Hydra (columnas C FECHA DE LA FACTURA, I IMPORTE TOTAL, Q TIPO DE PRODUCTO, S ESTADO).');
-    return C.resumirLibroVentas(filas.slice(1));
+    return { ...C.resumirLibroVentas(filas.slice(1)), facturasLibro: C.facturasDeLibro(filas.slice(1)) };
   };
-  srv.guardarLibroVentas = async (resumen, nombreArchivo) => {
+  // Libro copiado de Excel (columnas A a V) y pegado en la pantalla: filas separadas por tabuladores
+  srv.leerLibroPegado = (texto) => {
+    const filas = String(texto || '').replace(/\r/g, '').split('\n').filter((l) => l.trim()).map((l) => l.split('\t'));
+    if (filas.length && /FECHA/i.test(filas[0][2] || '')) filas.shift(); // trae la fila de títulos
+    if (!filas.length) throw new Error('No hay nada pegado.');
+    if (filas.some((f) => f.length < 19)) throw new Error('Copia las columnas A a V del libro de ventas de Hydra (desde N° hasta ACL) y pégalas aquí.');
+    return { ...C.resumirLibroVentas(filas), facturasLibro: C.facturasDeLibro(filas) };
+  };
+  srv.guardarLibroVentas = async (resumen, nombreArchivo, avance) => {
     const filas = resumen.dias.map((d) => ({ estacion_id: 1, fecha: d.fecha, grupo: d.grupo, importe: d.importe, facturas: d.facturas, anuladas: d.anuladas, pago_anticipado: d.pago_anticipado || 0, archivo: nombreArchivo, importado_por: yo().nombre, motivo_cambio: 'Libro de ventas importado: ' + nombreArchivo }));
-    return db().upsert('ventas_facturadas', filas, ['estacion_id', 'fecha', 'grupo']);
+    await db().upsert('ventas_facturadas', filas, ['estacion_id', 'fecha', 'grupo']);
+    // Facturas una por una (migración 2026-12-17): si la tabla aún no existe, los totales quedan guardados igual
+    const fact = (resumen.facturasLibro || []).map((f) => ({ ...f, estacion_id: 1, archivo: nombreArchivo, importado_por: yo().nombre }));
+    if (!fact.length) return { facturas: 0 };
+    try { const r = await db().guardarLote('facturas_ventas', fact, ['estacion_id', 'numero_factura', 'codigo_autorizacion'], avance); return { facturas: fact.length, soloMemoria: r && r.soloMemoria }; }
+    catch (e) { return { facturas: 0, error: e.message }; }
+  };
+  srv.listarFacturas = async (desde, hasta) => {
+    try { return await db().listar('facturas_ventas', { desde: { fecha: desde }, hasta: { fecha: hasta }, orden: [['fecha', 'asc'], ['numero_factura', 'asc']] }); }
+    catch (e) { return null; } // tabla sin crear (falta la migración 2026-12-17)
   };
 
   // ================= Desempeño de operadores (migración 2026-12-15) =================

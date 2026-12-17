@@ -459,6 +459,40 @@
     if (/GNV|GAS NATURAL/.test(t)) return 'gnv';
     return null;
   };
+  // Facturas una por una (columnas A a V del libro de Hydra) para guardarlas y mostrarlas en Cuadre IVA → Libro de ventas
+  function facturasDeLibro(filas) {
+    const fechaIso = (v) => {
+      if (v instanceof Date) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0') + '-' + String(v.getDate()).padStart(2, '0');
+      const m = String(v || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+    };
+    const txt = (v) => (v === null || v === undefined ? '' : String(v).trim());
+    const num = (v) => { if (typeof v === 'number') return v; const x = numMano(txt(v)); return Number.isNaN(x) ? 0 : x; };
+    const out = [];
+    (filas || []).forEach((f) => {
+      const fecha = fechaIso(f[2]);
+      const nf = Math.trunc(num(f[3]));
+      if (!fecha || !nf) return;
+      const g = grupoLibro(f[16]);
+      out.push({ fecha, nro: Math.trunc(num(f[0])) || null, especificacion: txt(f[1]), numero_factura: nf, codigo_autorizacion: txt(f[4]), nit: txt(f[5]), complemento: txt(f[6]), razon_social: txt(f[7]),
+        importe: r2(num(f[8])), descuentos: r2(num(f[9])), base_debito: r2(num(f[10])), debito_fiscal: r2(num(f[11])), codigo_control: txt(f[12]), placa: txt(f[13]), pais_placa: txt(f[14]), tipo_envase: txt(f[15]),
+        tipo_producto: txt(f[16]), grupo: g, autorizacion_venta: txt(f[17]), estado: txt(f[18]).toUpperCase(), sucursal: txt(f[19]), estacion_servicio: txt(f[20]), acl: txt(f[21]),
+        pago_anticipado: f.some((v) => typeof v === 'string' && /\bPGAT\s*-?\s*\d+/i.test(v)) });
+    });
+    return out;
+  }
+  // Una factura guardada vuelve a las 22 columnas del libro (para la pantalla y el Excel)
+  const COLS_FACTURA = ['nro', 'especificacion', 'fecha', 'numero_factura', 'codigo_autorizacion', 'nit', 'complemento', 'razon_social', 'importe', 'descuentos', 'base_debito', 'debito_fiscal', 'codigo_control', 'placa', 'pais_placa', 'tipo_envase', 'tipo_producto', 'autorizacion_venta', 'estado', 'sucursal', 'estacion_servicio', 'acl'];
+  function filaLibro(fx) {
+    return COLS_FACTURA.map((k) => {
+      const v = fx[k];
+      if (k === 'fecha') return String(v || '').replace(/^(\d{4})-(\d{2})-(\d{2}).*/, '$3/$2/$1');
+      if (['nro', 'numero_factura', 'importe', 'descuentos', 'base_debito', 'debito_fiscal'].includes(k)) return v === null || v === undefined || v === '' ? '' : Number(v);
+      if (['especificacion', 'codigo_control', 'tipo_producto'].includes(k) && /^-?\d+(\.\d+)?$/.test(String(v || ''))) return Number(v);
+      return v ?? '';
+    });
+  }
+
   function resumirLibroVentas(filas) {
     const res = {}; let facturas = 0, anuladas = 0, ignoradas = 0, pgat = 0;
     const fechaIso = (v) => {
@@ -709,7 +743,49 @@
     }).filter((x) => x.conDeposito && x.falta > 0.005);
   }
 
-  S.calc = { depositoPlanilla, saldoPorDepositar, claveManguera, armarDia, finalesDe, numMano, SALIDAS_DIA, n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
+  /* Cuadre IVA del mes, como la planilla "Venta de combustible" de Magaiber (columnas Y a AN):
+     IVA = facturado según el libro de ventas; FINANCIERO = P. Financiera sin restar post pago (col. U);
+     DIFERENCIA = ROUND(IVA − FINANCIERO, 2); ayudas: diferencial (precio internacional + referencial), diferencia final =
+     DIFERENCIA − diferencial (debe dar 0, o el pago anticipado facturado ese día: PGAT, que va en otra columna).
+     dias: [{ fecha, facturado: { grupo: importe | null }, porGrupo: { grupo: { ventaIva, difIntl, difRef, diferencial, pagoAnt } } }] */
+  const GRUPOS_IVA = ['diesel', 'gasolina', 'gnv'];
+  function cuadreIvaMes(dias) {
+    const tot = {}; GRUPOS_IVA.forEach((g) => (tot[g] = { iva: 0, fin: 0, dif: 0, difer: 0, intl: 0, ref: 0, pgat: 0, final: 0 }));
+    let sinImportar = 0;
+    const filas = (dias || []).map((d) => {
+      const fila = { fecha: d.fecha, g: {} };
+      let algunoImportado = false, algoVendido = false;
+      GRUPOS_IVA.forEach((g) => {
+        const p = (d.porGrupo || {})[g] || {};
+        const f = (d.facturado || {})[g];
+        const iva = f === undefined || f === null || f === '' ? null : r2(n(f));
+        const fin = r2(n(p.ventaIva));
+        const difer = r2(n(p.diferencial)), pgat = r2(n(p.pagoAnt));
+        const dif = r2((iva || 0) - fin);
+        // como su columna AM/AN: DIFERENCIA − diferencial; el día de un pago anticipado queda sobrefacturado por ese monto (cuadra igual)
+        const final = r2(dif - difer);
+        const cuadra = Math.abs(r2(final - pgat)) < 0.01;
+        if (iva !== null) algunoImportado = true;
+        if (fin || difer) algoVendido = true;
+        fila.g[g] = { iva, fin, dif, difer, intl: r2(n(p.difIntl)), ref: r2(n(p.difRef)), pgat, final, cuadra };
+        const t = tot[g];
+        t.iva = r2(t.iva + (iva || 0)); t.fin = r2(t.fin + fin); t.dif = r2(t.dif + dif); t.difer = r2(t.difer + difer);
+        t.intl = r2(t.intl + fila.g[g].intl); t.ref = r2(t.ref + fila.g[g].ref); t.pgat = r2(t.pgat + pgat); t.final = r2(t.final + final);
+      });
+      fila.importado = algunoImportado;
+      fila.sinImportar = !algunoImportado && algoVendido;
+      if (fila.sinImportar) sinImportar++;
+      return fila;
+    });
+    const suma = (k) => r2(GRUPOS_IVA.reduce((s, g) => s + tot[g][k], 0));
+    const nacional = suma('fin'), diferencial = suma('intl'), referencial = suma('ref');
+    const totalFacturar = r2(nacional + diferencial + referencial);
+    const prepago = suma('pgat'), ivaReal = suma('iva');
+    return { filas, tot, sinImportar,
+      resumen: { facturado: ivaReal, financiero: nacional, nacional, diferencial, referencial, totalFacturar, prepago, ivaReal, diferencia: r2(ivaReal - prepago - totalFacturar) } };
+  }
+
+  S.calc = { cuadreIvaMes, GRUPOS_IVA, facturasDeLibro, filaLibro, COLS_FACTURA, grupoLibro, depositoPlanilla, saldoPorDepositar, claveManguera, armarDia, finalesDe, numMano, SALIDAS_DIA, n, r2, r3, vacio, dosDecimales, totalEfectivo, sumaPos, calcular, validar, compararConCierre, consolidar, depositoMetters, faltantesPorOperador, setTolerancia, tolerancia, clasificar, textoResultado, TOL_MAX,
     SALIDAS, calcularCierre, validarCierre, precioEnFecha, resumirLibroVentas, redondearArriba10 };
   if (typeof module !== 'undefined') module.exports = S;
 })(typeof window !== 'undefined' ? window : globalThis);
