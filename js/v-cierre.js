@@ -12,16 +12,23 @@
     const archivo = input.files[0];
     input.value = '';
     if (!archivo) return false;
-    try {
-      const res = await S.srv.leerLibroVentas(archivo);
-      if (!res.dias.length) { U.toast('El archivo no tiene facturas de gasolina, diésel ni GNV.', 'error'); return false; }
-      const fechas = res.dias.map((d) => d.fecha);
-      const ok = await U.confirmar('Importar libro de ventas', `<b>${U.esc(archivo.name)}</b><br>${U.entero(res.facturas)} facturas válidas y ${res.anuladas} anuladas${res.pgat ? `, de ellas ${res.pgat} de pago anticipado (PGAT)` : ''}, del ${U.fecha(fechas[0])} al ${U.fecha(fechas[fechas.length - 1])}.<br>Se guardará el total facturado por día y producto. Si esos días ya estaban importados, se reemplazan.`, 'Importar');
-      if (!ok) return false;
-      await S.srv.guardarLibroVentas(res, archivo.name);
-      U.toast(`Libro de ventas importado: ${res.dias.length} días y productos.`);
-      return true;
-    } catch (e) { U.toast(e.message, 'error'); return false; }
+    try { return await confirmarLibro(await S.srv.leerLibroVentas(archivo), archivo.name); } catch (e) { U.toast(e.message, 'error'); return false; }
+  }
+  // Libro copiado de Excel y pegado (columnas A a V)
+  S.pegarLibro = async (texto) => {
+    try { return await confirmarLibro(S.srv.leerLibroPegado(texto), 'Pegado ' + new Date().toLocaleString('es-BO')); } catch (e) { U.toast(e.message, 'error'); return false; }
+  };
+  async function confirmarLibro(res, nombre) {
+    if (!res.dias.length) { U.toast('No hay facturas de gasolina, diésel ni GNV.', 'error'); return false; }
+    const fechas = res.dias.map((d) => d.fecha);
+    const ok = await U.confirmar('Importar libro de ventas', `<b>${U.esc(nombre)}</b><br>${U.entero(res.facturas)} facturas válidas y ${res.anuladas} anuladas${res.pgat ? `, de ellas ${res.pgat} de pago anticipado (PGAT)` : ''}, del ${U.fecha(fechas[0])} al ${U.fecha(fechas[fechas.length - 1])}.<br>Se guardan las facturas una por una y el total por día y producto. Las que ya estaban se actualizan (por ejemplo, si se anularon); no se duplican.`, 'Importar');
+    if (!ok) return false;
+    U.toast('Guardando las facturas… puede tardar unos segundos.');
+    const r = await S.srv.guardarLibroVentas(res, nombre);
+    if (r.error) U.toast(`Se guardaron los totales por día, pero no las facturas: ${r.error}`, 'error');
+    else if (r.soloMemoria) U.toast(`Libro importado. En modo demostración las ${U.entero(r.facturas)} facturas no caben en el navegador: se ven hasta que recargues la página.`);
+    else U.toast(`Libro de ventas importado: ${U.entero(r.facturas || res.facturas + res.anuladas)} facturas.`);
+    return true;
   }
 
   // La lista de días se reemplazó por la hoja Arq. General D. del Consolidado (barra lateral).

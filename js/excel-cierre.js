@@ -44,6 +44,7 @@
     return st;
   }
 
+  S.xlsHoja = (fuente) => Hoja(fuente);
   function Hoja(fuente) {
     const ws = {}; let maxR = 0, maxC = 0; const merges = [], altos = [];
     const dir = (r, c) => XLSX.utils.encode_cell({ r, c });

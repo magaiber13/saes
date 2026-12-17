@@ -6,7 +6,7 @@
   const S = window.SAES; const U = S.u; const C = S.calc;
   const CFG = window.SAES_CONFIG || {};
   const AUDITADAS = ['arqueos', 'perfiles', 'precios', 'productos', 'estacion', 'faltantes', 'llamadas_atencion', 'depositos', 'estaciones', 'precios_historial', 'cierres_diarios', 'ventas_facturadas', 'vales', 'contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres', 'advertencias_tipos', 'advertencias'];
-  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas', 'vales', 'desempeno_cierres'];
+  const SOLO_GESTOR = ['depositos', 'auditoria', 'cierres_diarios', 'ventas_facturadas', 'facturas_ventas', 'vales', 'desempeno_cierres'];
   // Tablas del desempeño: solo el administrador las crea o modifica (migración 2026-12-15)
   const SOLO_ADMIN = ['contratos', 'contratos_operador', 'faltas_catalogo', 'memorandums', 'asistencia_novedades', 'desempeno_config', 'desempeno_cierres', 'advertencias_tipos'];
   const pk = (t) => (t === 'precios' ? 'grupo' : 'id');
@@ -121,7 +121,7 @@
     const permitido = {
       estacion: admin, productos: admin, perfiles: admin,
       precios: esGestor(r), faltantes: esGestor(r), depositos: esGestor(r), llamadas_atencion: admin,
-      estaciones: admin, precios_historial: esGestor(r), cierres_diarios: esGestor(r), ventas_facturadas: esGestor(r), vales: esGestor(r),
+      estaciones: admin, precios_historial: esGestor(r), cierres_diarios: esGestor(r), ventas_facturadas: esGestor(r), facturas_ventas: esGestor(r), vales: esGestor(r),
     }[tabla];
     if (!permitido) throw new Error('No tienes permiso para modificar ' + tabla.replace('_', ' '));
   }
@@ -153,8 +153,24 @@
   function crearLocal() {
     const CLAVE = 'saes_demo_v1', SESION = 'saes_demo_sesion';
     let db = null, yo = null;
-    const leer = () => { try { const x = JSON.parse(localStorage.getItem(CLAVE)); return x && x.version === 1 ? x : null; } catch (e) { return null; } };
-    const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(db)); } catch (e) { throw new Error('No se pudo guardar en este navegador (espacio lleno o bloqueado).'); } };
+    // Las facturas del libro de ventas (miles por mes) van en una clave aparte; si no caben en el navegador quedan solo en memoria
+    const CLAVE_FACT = CLAVE + '_facturas';
+    let facturasEnMemoria = false;
+    const leer = () => {
+      try {
+        const x = JSON.parse(localStorage.getItem(CLAVE));
+        if (!x || x.version !== 1) return null;
+        try { x.facturas_ventas = JSON.parse(localStorage.getItem(CLAVE_FACT)) || []; } catch (e) { x.facturas_ventas = []; }
+        return x;
+      } catch (e) { return null; }
+    };
+    const guardar = () => {
+      const { facturas_ventas: fv, ...resto } = db || {};
+      try { localStorage.setItem(CLAVE, JSON.stringify(resto)); } catch (e) { throw new Error('No se pudo guardar en este navegador (espacio lleno o bloqueado).'); }
+    };
+    const guardarFacturas = () => {
+      try { localStorage.setItem(CLAVE_FACT, JSON.stringify(db.facturas_ventas || [])); facturasEnMemoria = false; } catch (e) { localStorage.removeItem(CLAVE_FACT); facturasEnMemoria = true; }
+    };
 
     async function hash(texto) {
       try {
@@ -258,6 +274,20 @@
         }
         return out;
       },
+      // Inserta o actualiza muchas filas de una vez, sin auditoría ni devolver filas (facturas del libro de ventas)
+      async guardarLote(tabla, filas, claves) {
+        reglaEscritura(yo, tabla, 'INSERT', null, {});
+        db[tabla] = db[tabla] || [];
+        const clave = (x) => claves.map((k) => String(x[k])).join('|');
+        const idx = new Map(db[tabla].map((x, i) => [clave(x), i]));
+        filas.forEach((f) => {
+          const i = idx.get(clave(f));
+          if (i !== undefined) db[tabla][i] = { ...db[tabla][i], ...U.copia(f), updated_at: ahora() };
+          else { idx.set(clave(f), db[tabla].length); db[tabla].push({ id: U.uuid(), ...U.copia(f), created_at: ahora(), updated_at: ahora() }); }
+        });
+        if (tabla === 'facturas_ventas') guardarFacturas(); else guardar();
+        return { guardadas: filas.length, soloMemoria: tabla === 'facturas_ventas' && facturasEnMemoria };
+      },
       async eliminar(tabla, id) {
         const i = db[tabla].findIndex((f) => f[pk(tabla)] === id);
         if (i < 0) throw new Error('Registro no encontrado.');
@@ -318,7 +348,7 @@
         guardar();
         return id;
       },
-      async reiniciarDemo() { localStorage.removeItem(CLAVE); sessionStorage.removeItem(SESION); db = null; yo = null; },
+      async reiniciarDemo() { localStorage.removeItem(CLAVE); localStorage.removeItem(CLAVE_FACT); sessionStorage.removeItem(SESION); db = null; yo = null; },
     };
     return api;
   }
@@ -402,6 +432,16 @@
       },
       async upsert(tabla, filas, claves) { const { data, error } = await sb.from(tabla).upsert(filas, { onConflict: claves.join(',') }).select(); err(error); return data || []; },
       async eliminar(tabla, id) { const { error } = await sb.from(tabla).delete().eq(pk(tabla), id); err(error); },
+      // Inserta o actualiza muchas filas por tandas de 500, sin devolverlas (facturas del libro de ventas)
+      async guardarLote(tabla, filas, claves, avance) {
+        for (let i = 0; i < filas.length; i += 500) {
+          const { error } = await sb.from(tabla).upsert(filas.slice(i, i + 500), { onConflict: claves.join(',') });
+          if (error && /facturas_ventas|relation .* does not exist|schema cache/i.test(error.message)) throw new Error('Falta ejecutar en Supabase la migración migracion_2026-12-17_facturas_ventas.sql.');
+          err(error);
+          if (avance) avance(Math.min(filas.length, i + 500), filas.length);
+        }
+        return { guardadas: filas.length };
+      },
       async derivarFaltante(faltanteId, destinoId, monto, motivo) {
         const { data, error } = await sb.rpc('derivar_faltante', { p_faltante: faltanteId, p_destino: destinoId, p_monto: monto, p_motivo: motivo });
         if (error && /derivar_faltante|function .* does not exist|schema cache/i.test(error.message)) throw new Error('Falta ejecutar en Supabase la migración migracion_2026-12-08_derivar_faltantes.sql.');

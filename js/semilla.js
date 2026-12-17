@@ -144,6 +144,7 @@
     }
     if (!db.cierres_diarios) { db.cierres_diarios = []; cambio = true; }
     if (!db.ventas_facturadas) { db.ventas_facturadas = []; cambio = true; }
+    if (!db.facturas_ventas) db.facturas_ventas = [];
     if (!db.vales) { db.vales = []; cambio = true; }
     // Desempeño de operadores (migración 2026-12-15)
     for (const t of ['contratos', 'contratos_operador', 'memorandums', 'asistencia_novedades', 'desempeno_cierres']) if (!db[t]) { db[t] = []; cambio = true; }

@@ -28,7 +28,11 @@
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
       // + una opción por cada pestaña del Consolidado (S.HOJAS_CONSOLIDADO, en v-consolidado.js)
     ] },
-    { ruta: 'cuadre-iva', t: 'Cuadre IVA', roles: GEST, i: 'tabla' },
+    { g: 'iva', t: 'Cuadre IVA', i: 'tabla', items: [
+      // dos apartados como la planilla "Venta de combustible": columnas A a V y columnas Y a AN
+      { ruta: 'cuadre-iva?hoja=libro', ivaHoja: 'libro', t: 'Libro de ventas', sub: 'Facturas de Hydra (columnas A a V)', roles: GEST, i: 'lista' },
+      { ruta: 'cuadre-iva?hoja=iva', ivaHoja: 'iva', t: 'Cuadre IVA', sub: 'IVA contra financiero, día por día', roles: GEST, i: 'tabla' },
+    ] },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
       { ruta: 'depositos', t: 'Depósitos', roles: GEST, i: 'banco' },
       { ruta: 'reportes', t: 'Reportes', roles: GEST, i: 'grafico' },
@@ -130,7 +134,8 @@
     // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel
     const hojaAct = ruta === 'consolidado' ? (S.query().hoja || 'arq') : null;
     const mesAct = ruta === 'consolidado' && S.query().mes ? '&mes=' + S.query().mes : '';
-    const itemsDe = (m) => (m.g !== 'liquidos' ? m.items : [...m.items, ...(S.hojasMenu ? S.hojasMenu() : S.HOJAS_CONSOLIDADO || []).map((h) => ({
+    const ivaAct = ruta === 'cuadre-iva' ? (S.query().hoja === 'libro' ? 'libro' : 'iva') : null;
+    const itemsDe = (m) => (m.g === 'iva' ? m.items.map((x) => ({ ...x, act: ivaAct === x.ivaHoja })) : m.g !== 'liquidos' ? m.items : [...m.items, ...(S.hojasMenu ? S.hojasMenu() : S.HOJAS_CONSOLIDADO || []).map((h) => ({
       ruta: `consolidado?hoja=${h.id}${mesAct}`, hoja: h.id, t: h.t, sub: h.n, roles: GEST, i: h.listo ? 'hoja' : 'lista', pend: !h.listo, act: hojaAct === h.id }))]);
     const menu = MENU.map((m) => {
       if (!m.g) return m.roles.includes(p.rol) ? enlace(m) : '';

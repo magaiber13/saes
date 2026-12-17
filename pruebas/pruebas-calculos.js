@@ -361,5 +361,25 @@ igual('Libro de ventas: encabezado ignorado', lv.ignoradas, 1);
   igual('depósito por la diferencia lleva el faltante del diferencial', comp.porDia['2026-12-14'].diesel.diferencial, 10.03);
 }
 
+// ===================== Cuadre IVA del mes (planilla "Venta de combustible", noviembre 2026) =====================
+{
+  const dias = [
+    { fecha: '2026-11-01', facturado: { diesel: 25763.91, gasolina: 57762.19 }, porGrupo: { diesel: { ventaIva: 25763.91 }, gasolina: { ventaIva: 57171.8, difIntl: 590.39, diferencial: 590.39 } } },
+    { fecha: '2026-11-30', facturado: { diesel: 45581.29, gasolina: 100 }, porGrupo: { diesel: { ventaIva: 45581.2944 }, gasolina: { ventaIva: 100 } } },
+    { fecha: '2026-11-15', facturado: { gasolina: 1100 }, porGrupo: { gasolina: { ventaIva: 600, pagoAnt: 500 } } },
+    { fecha: '2026-11-16', facturado: {}, porGrupo: { gasolina: { ventaIva: 300 } } },
+  ];
+  const q = C.cuadreIvaMes(dias);
+  igual('Cuadre IVA: diferencia GE del 01/11 (IVA − financiero)', q.filas[0].g.gasolina.dif, 590.39);
+  igual('Cuadre IVA: diferencia final GE del 01/11 (menos diferencial) da 0', q.filas[0].g.gasolina.final, 0);
+  igual('Cuadre IVA: DO del 30/11 redondeado a 2 decimales da 0', q.filas[1].g.diesel.final, 0);
+  igual('Cuadre IVA: día con pago anticipado queda sobrefacturado por ese monto', q.filas[2].g.gasolina.final, 500);
+  verdad('Cuadre IVA: ese día igual cuadra (la diferencia es el pago anticipado)', q.filas[2].g.gasolina.cuadra && q.filas[0].g.gasolina.cuadra);
+  verdad('Cuadre IVA: día con venta y sin libro importado se marca', q.filas[3].sinImportar && q.sinImportar === 1 && q.filas[3].g.gasolina.iva === null);
+  igual('Cuadre IVA: resumen clientes pre pago facturado', q.resumen.prepago, 500);
+  igual('Cuadre IVA: resumen total a facturar', q.resumen.totalFacturar, C.r2(25763.91 + 57171.8 + 45581.29 + 100 + 600 + 300 + 590.39));
+  igual('Cuadre IVA: resumen diferencia (IVA real − pre pago − total a facturar)', q.resumen.diferencia, -300);
+}
+
 console.log(`\n${ok} pruebas correctas, ${fallos} con error.`);
 process.exit(fallos ? 1 : 0);
