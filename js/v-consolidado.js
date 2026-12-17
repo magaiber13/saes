@@ -20,7 +20,6 @@
     { id: 'fin-diesel', t: 'P. Financiera DO', n: 'Planilla financiera de diésel oil', color: '1F497D', listo: true },
     { id: 'fin-gasolina', t: 'P. Financiera GE', n: 'Planilla financiera de gasolina especial', color: 'FF0000', listo: true },
     { id: 'fin-gnv', t: 'P. Financiera GNV', n: 'Planilla financiera de GNV', color: '92D050', listo: true },
-    { id: 'iva', t: 'Cuadre IVA', n: 'Facturado contra P. Financiera, día por día', rango: true, listo: true },
     { id: 'movdo', t: 'Mov.Diesel', n: 'Movimiento de diésel', color: '002060', paso: 3, d: 'Movimiento del diésel: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
     { id: 'mddo', t: 'MD - DO', n: 'Formato YPFB movimiento de diésel', color: '4F81BD', paso: 3, d: 'Formato YPFB «Movimiento de Diésel»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
     { id: 'movge', t: 'Mov. Gasolina', n: 'Movimiento de gasolina', color: 'C00000', paso: 3, d: 'Movimiento de la gasolina: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
@@ -62,14 +61,19 @@
   };
   const ORDEN_TOT = ['gnv', 'diesel', 'gasolina']; // columnas de totales AL, AM, AN
 
-  V.consolidado = async (cont) => {
-    const HOJAS = S.hojasMenu();
+  // Cuadre IVA: apartado propio en la barra lateral (no es una pestaña del Excel); usa los mismos datos del Consolidado
+  const HOJA_IVA = { id: 'iva', t: 'Cuadre IVA', n: 'Facturado contra P. Financiera, día por día', rango: true, listo: true };
+  V.cuadreIva = (cont) => V.consolidado(cont, true);
+  V.consolidado = async (cont, soloIva) => {
+    soloIva = soloIva === true;
+    const HOJAS = soloIva ? [HOJA_IVA] : S.hojasMenu();
+    const base = soloIva ? 'cuadre-iva' : 'consolidado';
     let tablas = true;
     try { await S.db.listar('cierres_diarios', { limite: 1 }); } catch (e) { tablas = false; }
-    if (!tablas) { cont.innerHTML = '<h1>Consolidado de líquidos</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>'; return; }
+    if (!tablas) { cont.innerHTML = `<h1>${soloIva ? 'Cuadre IVA' : 'Consolidado de líquidos'}</h1><div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code>.</div>`; return; }
     const q = S.query();
     const mes = /^\d{4}-\d{2}$/.test(q.mes || '') ? q.mes : mesDe(U.hoy());
-    let hojaId = HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
+    let hojaId = soloIva ? 'iva' : HOJAS.some((h) => h.id === q.hoja) ? q.hoja : (HOJAS.some((h) => h.id === 'arq') ? 'arq' : (HOJAS[0] || {}).id);
     const desde = mes + '-01', hasta = U.sumarDias(U.sumarDias(desde, 32).slice(0, 7) + '-01', -1);
     const [ventas, arqs] = await Promise.all([
       S.db.listar('ventas_facturadas', { desde: { fecha: desde }, hasta: { fecha: hasta } }),
@@ -913,7 +917,7 @@
           } else await S.db.insertar('vales', { ...fila, estacion_id: 1, registrado_por: (S.db.perfil() || {}).nombre || null });
           U.toast('Vale guardado.');
         }
-        await V.consolidado(cont);
+        await V.consolidado(cont, soloIva);
       } catch (e) { U.toast(e.message, 'error'); }
     }
 
@@ -957,19 +961,19 @@
     const opciones = HOJAS.map((hj) => `<option value="${hj.id}"${hj.id === hojaId ? ' selected' : ''}>${U.esc(hj.t)}${hj.n ? ' · ' + U.esc(hj.n) : ''}${hj.listo ? '' : ' (próximamente)'}</option>`).join('');
     const pestanas = HOJAS.map((hj) => `<button type="button" data-h="${hj.id}" class="${hj.id === hojaId ? 'activa' : ''}${hj.listo ? '' : ' pend'}"${hj.color ? ` style="--tab:#${hj.color}"` : ''}>${U.esc(hj.t)}</button>`).join('');
     cont.innerHTML = `
-      <div class="titulo-pag"><h1>Consolidado de líquidos · ${U.esc(tituloMes)}</h1>
-        <div class="acciones"><button id="exp" ${conCierre.length ? '' : 'disabled'}>Exportar mes a Excel</button></div></div>
+      <div class="titulo-pag"><h1>${soloIva ? 'Cuadre IVA' : 'Consolidado de líquidos'} · ${U.esc(tituloMes)}</h1>
+        ${soloIva ? '' : `<div class="acciones"><button id="exp" ${conCierre.length ? '' : 'disabled'}>Exportar mes a Excel</button></div>`}</div>
       <form class="filtros tarjeta" id="f-libro">
         <label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}" max="${mesDe(U.hoy())}"></label>
-        <label class="campo campo-hoja"><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
-        <button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>
+        <label class="campo campo-hoja"${soloIva ? ' hidden' : ''}><span>Hoja</span><select name="hoja" id="sel-hoja">${opciones}</select></label>
+        ${soloIva ? '' : '<button type="button" id="ant" title="Hoja anterior">◀</button><button type="button" id="sig" title="Hoja siguiente">▶</button>'}
         <div class="campo-rango" id="rango"><label class="campo"><span>Desde</span><input type="date" id="r-desde" min="${desde}" max="${hasta}" value="${rDesde}"></label>
           <label class="campo"><span>Hasta</span><input type="date" id="r-hasta" min="${desde}" max="${hasta}" value="${rHasta}"></label></div>
       </form>
-      <p class="ayuda">${conCierre.length} de ${dias.length} días con arqueos. Las hojas marcadas «próximamente» llegan en los siguientes pasos.</p>
+      <p class="ayuda">${conCierre.length} de ${dias.length} días con arqueos.${soloIva ? '' : ' Las hojas marcadas «próximamente» llegan en los siguientes pasos.'}</p>
       <div class="libro-xl libro-mes">
         <div class="hoja-xl" id="hoja"></div>
-        <div class="pestanas-xl abajo" role="tablist">${pestanas}</div>
+        ${soloIva ? '' : `<div class="pestanas-xl abajo" role="tablist">${pestanas}</div>`}
       </div>`;
 
     const $ = (s) => cont.querySelector(s);
@@ -984,16 +988,15 @@
       const caja = $('#hoja');
       caja.innerHTML = r.html;
       if (r.despues) r.despues(caja);
-      history.replaceState(null, '', `#/consolidado?mes=${mes}&hoja=${id}` + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
+      history.replaceState(null, '', `#/${base}?mes=${mes}` + (soloIva ? '' : `&hoja=${id}`) + (hj.rango && (rDesde !== desde || rHasta !== hasta) ? `&desde=${rDesde}&hasta=${rHasta}` : ''));
       // marca la hoja en el menú lateral y conserva el mes en sus enlaces
-      document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
+      if (!soloIva) document.querySelectorAll('[data-hoja-menu]').forEach((a) => { a.classList.toggle('activo', a.dataset.hojaMenu === id); a.setAttribute('href', `#/consolidado?hoja=${a.dataset.hojaMenu}&mes=${mes}`); });
     };
     const mover = (paso) => { const i = HOJAS.findIndex((h) => h.id === hojaId); const j = (i + paso + HOJAS.length) % HOJAS.length; mostrarHoja(HOJAS[j].id); };
     $('#sel-hoja').onchange = (e) => mostrarHoja(e.target.value);
-    $('#ant').onclick = () => mover(-1);
-    $('#sig').onclick = () => mover(1);
+    if (!soloIva) { $('#ant').onclick = () => mover(-1); $('#sig').onclick = () => mover(1); }
     cont.querySelectorAll('.pestanas-xl button').forEach((b) => (b.onclick = () => mostrarHoja(b.dataset.h)));
-    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(`consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
+    $('#f-libro').mes.onchange = (e) => { if (e.target.value) S.ir(soloIva ? `cuadre-iva?mes=${e.target.value}` : `consolidado?mes=${e.target.value}&hoja=${hojaId}`); };
     $('#f-libro').onsubmit = (e) => e.preventDefault();
     const cambiarRango = () => {
       const a = enMes($('#r-desde').value) || desde, b = enMes($('#r-hasta').value) || hasta;
@@ -1001,7 +1004,7 @@
       mostrarHoja(hojaId);
     };
     $('#r-desde').onchange = cambiarRango; $('#r-hasta').onchange = cambiarRango;
-    $('#exp').onclick = () => {
+    if (!soloIva) $('#exp').onclick = () => {
       const porFecha = Object.fromEntries(conCierre.map((f) => [f, dia[f].arqueos]));
       S.exportarCierresExcel(`SAES_consolidado_${mes}.xlsx`, conCierre.map((f) => S.srv.cierreParaExcel(R.dias[f])), S.cat.productos, estNombre, porFecha);
     };

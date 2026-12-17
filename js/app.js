@@ -28,6 +28,7 @@
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
       // + una opción por cada pestaña del Consolidado (S.HOJAS_CONSOLIDADO, en v-consolidado.js)
     ] },
+    { ruta: 'cuadre-iva', t: 'Cuadre IVA', roles: GEST, i: 'tabla' },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
       { ruta: 'depositos', t: 'Depósitos', roles: GEST, i: 'banco' },
       { ruta: 'reportes', t: 'Reportes', roles: GEST, i: 'grafico' },
@@ -75,6 +76,7 @@
     { re: /^deposito\/(.+)$/, v: 'deposito', roles: ['supervisor', 'administrador'] },
     { re: /^cierres$/, v: 'cierres', roles: ['supervisor', 'administrador'] },
     { re: /^consolidado$/, v: 'consolidado', roles: ['supervisor', 'administrador'] },
+    { re: /^cuadre-iva$/, v: 'cuadreIva', roles: ['supervisor', 'administrador'] },
     { re: /^cierre\/(.+)$/, v: 'cierre', roles: ['supervisor', 'administrador'] },
     { re: /^reportes$/, v: 'reportes', roles: ['supervisor', 'administrador'] },
     { re: /^precios$/, v: 'precios', roles: ['supervisor', 'administrador'] },
