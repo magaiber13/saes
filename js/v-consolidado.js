@@ -20,6 +20,7 @@
     { id: 'fin-diesel', t: 'P. Financiera DO', n: 'Planilla financiera de diésel oil', color: '1F497D', listo: true },
     { id: 'fin-gasolina', t: 'P. Financiera GE', n: 'Planilla financiera de gasolina especial', color: 'FF0000', listo: true },
     { id: 'fin-gnv', t: 'P. Financiera GNV', n: 'Planilla financiera de GNV', color: '92D050', listo: true },
+    { id: 'iva', t: 'Cuadre IVA', n: 'Facturado contra P. Financiera, día por día', rango: true, listo: true },
     { id: 'movdo', t: 'Mov.Diesel', n: 'Movimiento de diésel', color: '002060', paso: 3, d: 'Movimiento del diésel: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
     { id: 'mddo', t: 'MD - DO', n: 'Formato YPFB movimiento de diésel', color: '4F81BD', paso: 3, d: 'Formato YPFB «Movimiento de Diésel»: saldo, ingresos, egresos, varillaje, agua, mermas y demasías de cada día.' },
     { id: 'movge', t: 'Mov. Gasolina', n: 'Movimiento de gasolina', color: 'C00000', paso: 3, d: 'Movimiento de la gasolina: recepciones de cisternas, ventas, saldo contable, mermas y demasías.' },
@@ -108,24 +109,25 @@
     const vacioMes = conCierre.length ? '' : `<div class="aviso azul">Todavía no hay arqueos en ${U.esc(tituloMes.toLowerCase())}. Las hojas se llenan solas con los arqueos de los operadores.</div>`;
 
     // ---------- Arq. General D.: un bloque por día, como las 31 hojas apiladas del Excel (todas, aunque no tengan arqueos) ----------
-    function hojaArq(lista) {
-      lista = lista || dias;
+    function hojaArq(lista, cual) {
+      lista = lista || dias; cual = cual || 'arq';
       const opc = S.opcionalesArq(lista.map((f) => R.dias[f]));
       const editable = S.srv.esGestor();
       const partes = lista.map((f) => {
         const d = R.dias[f]; const n = Object.keys(d.correcciones || {}).length;
-        return `<div class="dia-xl">${U.fecha(f)} · ${d.arqueos.length ? d.arqueos.length + ' arqueo(s)' : '<span class="etiqueta gris">Sin arqueos</span>'}${n ? ` · <span class="etiqueta amarillo">${n} corregida(s)</span>` : ''} · <a href="#/cierre/${f}">Salidas y Retornos, P. Financiera y Cuadre IVA del día</a></div><div class="bloque-arq" data-fecha="${f}"></div>`;
+        return `<div class="dia-xl">${U.fecha(f)} · ${d.arqueos.length ? d.arqueos.length + ' arqueo(s)' : '<span class="etiqueta gris">Sin arqueos</span>'}${n ? ` · <span class="etiqueta amarillo">${n} corregida(s)</span>` : ''}</div><div class="bloque-arq" data-fecha="${f}"></div>`;
       });
       return {
-        html: `<p class="ayuda">Un bloque por día, como en la hoja del Excel. Todo sale solo de los arqueos de los operadores; el INICIO es el FINAL del día anterior.${editable ? ' Para corregir, escribe en la casilla y sal de ella: se guarda sola y queda con una esquina roja. Borra la casilla para volver al automático.' : ''}</p>${partes.join('')}`,
+        html: `${cual === 'iva' && editable ? '<div class="acciones"><label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label></div>' : ''}<p class="ayuda">${cual === 'iva' ? 'Un cuadro por día: lo facturado según el libro de ventas contra la venta de P. Financiera. Debe dar 0.' : 'Un bloque por día, como en la hoja del Excel. Todo sale solo de los arqueos de los operadores; el INICIO es el FINAL del día anterior.'}${editable ? ' Para corregir, escribe en la casilla y sal de ella: se guarda sola y queda con una esquina roja. Borra la casilla para volver al automático.' : ''}</p>${partes.join('')}`,
         despues: (raiz) => {
           lista.forEach((f) => {
             const d = R.dias[f]; const caja = raiz.querySelector(`[data-fecha="${f}"]`); if (!caja) return;
             const L = S.libroDia({ fecha: f, cierre: d.cierre, datos: U.copia(d.armado), correcciones: d.correcciones, arqueos: d.arqueos, facturado: d.facturado }, !editable, { opcionales: opc });
-            caja.innerHTML = L.hojas.arq; L.pintar(caja);
+            caja.innerHTML = L.hojas[cual]; L.pintar(caja);
             caja.addEventListener('input', () => L.pintar(caja));
           });
           if (editable && !raiz.dataset.corr) { raiz.dataset.corr = '1'; S.activarCorrecciones(raiz); }
+          const libro = raiz.querySelector('#libro'); if (libro) libro.onchange = async (e) => { if (await S.importarLibro(e.target)) S.mostrar(); };
         },
       };
     }
@@ -930,6 +932,7 @@
       const hj = HOJAS.find((x) => x.id === id);
       if (!hj.listo) return hojaPendiente(hj);
       if (id === 'arq') return hojaArq(diasRango());
+      if (id === 'iva') return hojaArq(diasRango(), 'iva');
       if (id.startsWith('fin-')) { const g = id.slice(4); return gruposMes.includes(g) || dias.some((f) => dia[f] && dia[f].calc.porGrupo[g]) ? hojaFin(g) : { html: `<div class="aviso azul">No hay ventas de ${U.esc(P.BLOQUE[g].financiera)} en este mes (el producto no está activo en el catálogo).</div>${hojaFin(g).html}` }; }
       if (id === 'syr') return hojaSyr();
       if (id === 'metters') return hojaMetters(P.ORDEN, false);

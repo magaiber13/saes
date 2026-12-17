@@ -4,13 +4,10 @@
 (function () {
   const S = window.SAES; const U = S.u; const C = S.calc;
   const V = (S.vistas = S.vistas || {});
-  const NOMBRE_SALIDA = { calibracion: 'Calibración', muestras: 'Muestras ANH', consumo: 'Consumo propio', post_pago: 'Post pago', anticipado: 'Pago anticipado / pre-pago', instructivo: 'Instructivo' };
-  const nombreGrupo = (g) => S.GRUPOS_DEPOSITO[g] || g;
   const mesDe = (iso) => String(iso).slice(0, 7);
-  const tablasListas = async () => { try { await S.db.listar('cierres_diarios', { limite: 1 }); return true; } catch (e) { return false; } };
-  const avisoMigracion = '<div class="aviso rojo"><b>Falta preparar la base de datos.</b> Ejecuta en Supabase el archivo <code>supabase/migracion_2026-12-07_cierre_diario.sql</code> (SQL Editor) y vuelve a abrir esta pantalla.</div>';
 
   // Importa el libro de ventas descargado de Hydra (botón compartido por las dos pantallas)
+  S.importarLibro = importarLibro;
   async function importarLibro(input) {
     const archivo = input.files[0];
     input.value = '';
@@ -27,47 +24,11 @@
     } catch (e) { U.toast(e.message, 'error'); return false; }
   }
 
-  // =============== Lista de cierres del mes ===============
-  V.cierres = async (cont) => {
-    if (!(await tablasListas())) { cont.innerHTML = '<h1>Arqueo general diario</h1>' + avisoMigracion; return; }
+  // La lista de días se reemplazó por la hoja Arq. General D. del Consolidado (barra lateral).
+  V.cierres = async () => {
     const q = S.query();
-    const mes = q.mes || mesDe(U.hoy());
-    const desde = mes + '-01', hasta = U.sumarDias(U.sumarDias(desde, 32).slice(0, 7) + '-01', -1);
-    const hastaVer = hasta < U.hoy() ? hasta : U.hoy();
-    const R = await S.srv.cargarRango(desde, hastaVer);
-    const dias = U.diasEntre(desde, hastaVer).reverse();
-    const filas = dias.map((f) => {
-      const d = R.dias[f];
-      const v = Object.keys(d.facturado || {}).filter((g) => g !== 'pgat');
-      const difs = Object.values(d.calc.porGrupo || {}).filter((x) => x.difIva != null && Math.abs(x.difIva) >= 0.01);
-      return { fecha: f, d, v, a: d.arqueos, difs, nCorr: Object.keys(d.correcciones || {}).length, _attr: `data-ir="cierre/${f}" class="clic"` };
-    });
-    cont.innerHTML = `<div class="titulo-pag"><h1>Arqueo general diario</h1>
-        <div class="acciones"><label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label>
-        <button id="exp">Exportar mes a Excel</button></div></div>
-      <form class="filtros tarjeta" id="f-mes"><label class="campo"><span>Mes</span><input type="month" name="mes" value="${mes}"></label><button class="primario">Ver</button>
-        <label class="campo"><span>Abrir un día</span><input type="date" name="dia" max="${U.hoy()}"></label><button type="button" id="abrir">Abrir</button></form>
-      <p class="ayuda">Cada día se arma solo con los arqueos de los operadores (el INICIO es el FINAL del día anterior). Abre un día para ver o corregir sus hojas.</p>
-      <section class="tarjeta">${U.tabla([
-        { t: 'Fecha', f: (x) => U.fecha(x.fecha) },
-        { t: 'Arqueos', num: 1, f: (x) => x.a.length },
-        { t: 'Libro de ventas', f: (x) => (x.v.length ? '<span class="etiqueta verde">Importado</span>' : '<span class="etiqueta gris">Falta</span>') },
-        { t: 'Correcciones', f: (x) => (x.nCorr ? `<span class="etiqueta amarillo">${x.nCorr} corregida(s)</span>` : '<span class="etiqueta gris">Automático</span>') },
-        { t: 'Monto a depositar', num: 1, f: (x) => (x.a.length || x.nCorr ? U.bs(x.d.calc.totales.deposito) : '—') },
-        { t: 'Cuadre con facturas', f: (x) => (!x.a.length ? '—' : x.difs.length ? `<span class="etiqueta rojo">Diferencia ${x.difs.map((d) => nombreGrupo(d.grupo) + ' ' + U.bs(d.difIva)).join(' · ')}</span>` : x.v.length ? '<span class="etiqueta verde">Cuadra</span>' : '—') },
-      ], filas, { vacio: 'No hay días en este mes.' })}</section>`;
-    S.activarFilasClic(cont);
-    U.$('#f-mes', cont).onsubmit = (e) => { e.preventDefault(); S.ir('cierres?mes=' + e.target.mes.value); };
-    U.$('#abrir', cont).onclick = () => { const d = U.$('#f-mes', cont).dia.value; if (d) S.ir('cierre/' + d); else U.toast('Elige una fecha.', 'error'); };
-    U.$('#libro', cont).onchange = async (e) => { if (await importarLibro(e.target)) S.mostrar(); };
-    U.$('#exp', cont).onclick = () => {
-      const lista = R.orden.map((f) => R.dias[f]).filter((d) => d.arqueos.length || Object.keys(d.correcciones || {}).length);
-      const porFecha = Object.fromEntries(lista.map((d) => [d.fecha, d.arqueos]));
-      S.exportarCierresExcel(`SAES_arqueo_general_${mes}.xlsx`, lista.map(S.srv.cierreParaExcel), S.cat.productos, S.cat.estacion.nombre, porFecha);
-    };
+    location.replace('#/consolidado?hoja=arq' + (/^\d{4}-\d{2}$/.test(q.mes || '') ? '&mes=' + q.mes : ''));
   };
-
-  // =============== Cierre de un día ===============
 
   // =============== Cierre de un día (con el formato de la planilla "Arq. General D.") ===============
   const COLS_ARQ = 'ABCDEFGHIJK'.split('');
@@ -369,54 +330,9 @@
     return S.planilla.SALIDAS_OPC.map((s) => s.k).filter((k) => dias.some((d) => Object.values((d && d.armado && d.armado.salidas) || {}).some((sal) => C.n(sal[k]) !== 0)));
   };
 
-  // =============== Un día: Arq. General D., Salidas y Retornos, P. Financiera y Cuadre IVA ===============
+  // La página de un día se reemplazó por las hojas del Consolidado (barra lateral): se redirige allí.
   V.cierre = async (cont, fecha) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { S.ir('cierres'); return; }
-    if (!(await tablasListas())) { cont.innerHTML = '<h1>Arqueo general diario</h1>' + avisoMigracion; return; }
-    const R = await S.srv.cargarRango(fecha, fecha);
-    const d = R.dias[fecha];
-    const x = { fecha, cierre: d.cierre, datos: d.armado, correcciones: d.correcciones, arqueos: d.arqueos, facturado: d.facturado };
-    const L = libroDia(x, false, { opcionales: S.opcionalesArq([d]) });
-    const nCorr = Object.keys(d.correcciones || {}).length;
-    const pendientesHtml = d.pendientes.length ? `<div class="aviso amarillo"><b>Hay ${d.pendientes.length} arqueo(s) de este día sin revisar.</b> Lo automático puede cambiar cuando se revisen.
-      <details><summary>Ver cuáles</summary>${d.pendientes.map((q) => `${U.esc(q.turno)} · ${U.esc(S.srv.nombreProducto(q.producto_id))} · ${U.esc(q.operador_nombre)} (${S.ESTADOS[q.estado].t})`).join('<br>')}</details></div>` : '';
-    const fact = Object.entries(d.facturado || {}).filter(([g]) => g !== 'pgat');
-    const ventasHtml = fact.length ? `<p class="ayuda">Libro de ventas importado: ${fact.map(([g, v]) => `${nombreGrupo(g)} ${U.bs(v)}`).join(' · ')}.</p>` : '<div class="aviso azul">Todavía no se importó el libro de ventas de este día: el cuadre IVA queda sin comparar.</div>';
-    cont.innerHTML = `
-      <div class="titulo-pag"><h1>Arqueo general diario · ${U.fecha(fecha)}</h1>
-        <div class="acciones"><a class="btn" href="#/cierre/${U.sumarDias(fecha, -1)}">◀ Día anterior</a>${fecha < U.hoy() ? `<a class="btn" href="#/cierre/${U.sumarDias(fecha, 1)}">Día siguiente ▶</a>` : ''}<a class="btn" href="#/consolidado?hoja=arq&mes=${mesDe(fecha)}">Ver el mes</a></div></div>
-      <p>${d.arqueos.length} arqueo(s) del día · ${nCorr ? `${nCorr} casilla(s) corregida(s)` : 'todo automático'}</p>
-      ${pendientesHtml}${ventasHtml}
-      <div class="acciones"><label class="btn">📥 Importar libro de ventas (Hydra)<input type="file" accept=".xlsx,.xls" id="libro" hidden></label><button id="exp-dia">Exportar a Excel</button></div>
-      <p class="ayuda">Todo se llena solo con los arqueos de los operadores: el INICIO es el FINAL del día anterior. ${S.srv.esGestor() ? 'Para corregir, escribe en la casilla y sal de ella: se guarda sola y queda marcada con una esquina roja. Borra la casilla para volver al valor automático. Tus correcciones no cambian los arqueos de los operadores.' : ''}</p>
-      <div class="libro-xl">
-        <div class="pestanas-xl" role="tablist">
-          <button type="button" class="activa" data-hoja="arq">Arq. General D.</button><button type="button" data-hoja="syr">Salidas y Retornos</button><button type="button" data-hoja="fin">P. Financiera</button><button type="button" data-hoja="iva">Cuadre IVA</button>
-        </div>
-        <div data-fecha="${fecha}">
-          <div class="hoja-xl" data-hoja-c="arq">${L.hojas.arq}</div>
-          <div class="hoja-xl" data-hoja-c="syr" hidden>${L.hojas.syr}</div>
-          <div class="hoja-xl" data-hoja-c="fin" hidden>${L.hojas.fin}</div>
-          <div class="hoja-xl" data-hoja-c="iva" hidden>${L.hojas.iva}</div>
-        </div>
-      </div>
-      <section class="tarjeta"><div class="aviso amarillo" data-r="avisos" hidden></div></section>`;
-    const $$ = (q) => Array.from(cont.querySelectorAll(q));
-    $$('.pestanas-xl button').forEach((bt) => (bt.onclick = () => {
-      $$('.pestanas-xl button').forEach((o) => o.classList.toggle('activa', o === bt));
-      $$('[data-hoja-c]').forEach((h) => (h.hidden = h.dataset.hojaC !== bt.dataset.hoja));
-    }));
-    const pintar = () => {
-      const { v } = L.pintar(cont);
-      const av = cont.querySelector('[data-r="avisos"]');
-      const lista = [...v.errores, ...v.avisos];
-      av.hidden = !lista.length; av.innerHTML = lista.map(U.esc).join('<br>');
-      av.parentElement.hidden = !lista.length;
-    };
-    cont.addEventListener('input', pintar);
-    pintar();
-    S.activarCorrecciones(cont);
-    U.$('#exp-dia', cont).onclick = () => S.exportarCierresExcel(`SAES_arqueo_general_${fecha}.xlsx`, [S.srv.cierreParaExcel(d)], S.cat.productos, S.cat.estacion.nombre, { [fecha]: L.arqLiquidos });
-    U.$('#libro', cont).onchange = async (e) => { if (await importarLibro(e.target)) S.mostrar(); };
+    const ok = /^\d{4}-\d{2}-\d{2}$/.test(fecha);
+    location.replace('#/consolidado?hoja=arq' + (ok ? `&mes=${mesDe(fecha)}&desde=${fecha}&hasta=${fecha}` : ''));
   };
 })();

@@ -26,7 +26,6 @@
       { ruta: 'desempeno/config', t: 'Metas y pesos', roles: ADM, i: 'engranaje' },
     ] },
     { g: 'liquidos', t: 'Consolidado de líquidos', i: 'hoja', items: [
-      { ruta: 'cierres', t: 'Arqueo general diario (cargar el día)', roles: GEST, i: 'tabla' },
       // + una opción por cada pestaña del Consolidado (S.HOJAS_CONSOLIDADO, en v-consolidado.js)
     ] },
     { g: 'depositos', t: 'Depósitos y reportes', i: 'banco', items: [
@@ -123,7 +122,7 @@
 
   function pintarMarco(ruta) {
     const p = yo();
-    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'cierres' && /^cierre\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta)) || (m.ruta === 'memorandums' && /^memorandum\//.test(ruta)) || (m.ruta === 'desempeno/ranking' && /^desempeno\/operador\//.test(ruta));
+    const activo = (m) => m.act || ruta === m.ruta || (m.ruta === 'arqueos' && /^arqueo\/(?!nuevo)/.test(ruta)) || (m.ruta === 'depositos' && /^deposito\//.test(ruta)) || (m.ruta === 'llamadas' && /^llamada\//.test(ruta)) || (m.ruta === 'memorandums' && /^memorandum\//.test(ruta)) || (m.ruta === 'desempeno/ranking' && /^desempeno\/operador\//.test(ruta));
     const abiertos = (() => { try { return JSON.parse(localStorage.getItem('saes_menu') || '{}'); } catch (e) { return {}; } })();
     const enlace = (m) => `<a href="#/${m.ruta}" class="${activo(m) ? 'activo' : ''}${m.pend ? ' pend' : ''}"${m.hoja ? ` data-hoja-menu="${m.hoja}"` : ''}>${ico(m.i)}<span>${U.esc(m.t)}${m.sub ? `<small class="sub">${U.esc(m.sub)}</small>` : ''}</span></a>`;
     // Pestañas del Consolidado de líquidos dentro de su grupo, en el orden del Excel
